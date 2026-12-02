@@ -53,6 +53,7 @@ class AuthController extends Controller
             'prenom' => $user->prenom,
             'email' => $user->email,
             'role' => $user->role,
+            'actif'=> $user->actif,
         ];
 
         if (!is_null($user->matricule)) {
