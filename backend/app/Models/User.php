@@ -12,12 +12,12 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password','role','actif','matricule','est_chef_departement','promotion_id'])]
-#[Hidden(['password', 'remember_token'])]
+#[Fillable(['nom', 'email', 'mot_de_passe','role','actif','matricule','est_chef_departement','promotion_id'])]
+#[Hidden(['mot_de_passe', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
     /**
      * Get the attributes that should be cast.
@@ -30,7 +30,7 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
-            'password' => 'hashed',
+            'mot_de_passe' => 'hashed',
             'actif' => 'boolean',
             'est_chef_departement' => 'boolean',
         ];

@@ -13,6 +13,10 @@ use App\Http\Controllers\Api\V1\SeanceController;
         Route::get('auth/me', [AuthController::class, 'me']);
     });
 
+    Route::middleware('role:ADMINISTRATEUR')->group(function () {
+        Route::apiResource('users', UserController::class);
+    });
+
     Route::middleware('auth:sanctum')->group(function() {
         Route::get('/user', [UserController::class, 'index']);
         Route::post('/user', [UserController::class, 'store']);
@@ -23,7 +27,7 @@ use App\Http\Controllers\Api\V1\SeanceController;
         Route::patch('/user/{id}/statut', [UserController::class, 'toggleStatut']);
     });
 
-    Route::middleware('auth:sanctum')->group(function() {
+Route::middleware('role:ENSEIGNANT,RESPONSABLE_FILIERE, ADMINISTRATEUR')->group(function() {
         Route::get('/disponibilites', [DisponibiliteController::class, 'index']);
         Route::post('/disponibilites', [DisponibiliteController::class, 'store']);
         Route::delete('/disponibilites/{id}', [DisponibiliteController::class, 'destroy']);

@@ -17,13 +17,13 @@ class AuthController extends Controller
         // Validate the request data
         $validated = $request->validate([
             'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
+            'mot_de_passe' => ['required', 'string'],
         ]);
 
         // Attempt to authenticate the user
         $user = User::where('email', $validated['email'])->first();
 
-        if (!$user || !Hash::check($validated['password'], $user->password)) {
+        if (!$user || !Hash::check($validated['mot_de_passe'], $user->mot_de_passe)) {
             return response()->json([
                 'message' => 'Invalid credentials',
                 'code' => Response::HTTP_UNAUTHORIZED
