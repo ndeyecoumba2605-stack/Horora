@@ -43,7 +43,7 @@ class DisponibiliteController extends Controller
     public function store(Request $request): JsonResponse
     {
         $demandeur = $request->user();
-        if (! in_array($demandeur->role, ['ENSEIGNANT', 'ADMINISTRATEUR', 'REPONSABLE_FILIERE'])) {
+        if (! in_array($demandeur->role, ['ENSEIGNANT', 'ADMINISTRATEUR', 'REPONSABLE'])) {
             return response()->json([
                 'message' => 'Action non autorisée.',
                 'code' => 'ACCES_REFUSE',

@@ -9,12 +9,13 @@ use Illuminate\Support\Facades\Auth;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
-
+use Illuminate\Support\Facades\DB;
+use App\Models\Autorisation;
 class UserController extends Controller
 {
     private const ROLES_AUTORISES = [
         'ADMINISTRATEUR',
-        'REPONSABLE_FILIERE',
+        'REPONSABLE',
         'ENSEIGNANT',
         'ETUDIANT',
         'SCOLARITE',
@@ -41,7 +42,7 @@ class UserController extends Controller
         $query = User::query()->with(['promotions', 'groupes']);
 
         if ($request->filled('role')) {
-            $query->where('role', $request->string('role'))->toString();
+            $query->where('role', $request->string('role')->toString());
         }
 
         if ($request->has('actif') && $request->input('actif') !== '') {
@@ -146,14 +147,24 @@ class UserController extends Controller
             'groupe_ids.*' => ['integer', 'exists:groupes,id'],
         ]);
 
+        // Récupérer les identifiants des groupes
+        $groupeIds = $data['groupe_ids'] ?? null;
+
+        // Retirer groupe_ids des données destinées à la table users
+        unset($data['groupe_ids']);
+
         if (array_key_exists('mot_de_passe', $data) && empty($data['mot_de_passe'])) {
             unset($data['mot_de_passe']);
         } 
+        if (!empty($data['mot_de_passe'])) {
+            $data['mot_de_passe'] = Hash::make($data['mot_de_passe']);
+            unset($data['mot_de_passe']);
+        }
         
         $user->update($data);
 
-        if (array_key_exists('groupe_ids', $data)) {
-            $user->groupes()->sync($data['groupe_ids']);
+        if ($groupeIds !== null) {
+            $user->groupes()->sync($groupeIds);
         }
     
         $user->load(['promotions', 'groupes']);
@@ -185,8 +196,8 @@ class UserController extends Controller
             'user' => $user,
         ]);
     }
-
-    public function destroy(Request $request, User $user): JsonResponse
+    
+    public function desactiver(Request $request, User $user): JsonResponse
     {
         if ($reponse = $this->refuserSiNonAdmin($request)) {
             return $reponse;
@@ -194,16 +205,75 @@ class UserController extends Controller
 
         if ($request->user()->id === $user->id) {
             return response()->json([
-                'message' => 'Vous ne pouvez pas supprimer votre propre compte.',
-                'code' => 'SUPPRESSION_REFUSEE',
+                'message' => 'Vous ne pouvez pas désactiver votre propre compte.',
+                'code' => 'AUTO_DESACTIVATION_INTERDITE',
             ], 422);
         }
+
+        $user->update(['actif' => false]);
         $user->tokens()->delete();
-        $user->delete();
-        
+
         return response()->json([
-            'message' => 'Utilisateur supprimé avec succès.',
+            'message' => 'Utilisateur désactivé avec succès.',
+            'user' => $user,
+        ], 200);
+    }
+
+    public function changerRole(Request $request, User $user): JsonResponse
+    {
+        if ($reponse = $this->refuserSiNonAdmin($request)) {
+            return $reponse;
+        }
+
+        $data = $request->validate([
+            'role' => ['required', 'string', Rule::in(self::ROLES_AUTORISES)],
+        ]);
+
+        if ($request->user()->id === $user->id && $data['role'] !== 'ADMINISTRATEUR') {
+            return response()->json([
+                'message' => 'Vous ne pouvez pas retirer votre propre rôle administrateur.',
+                'code' => 'AUTO_RETROGRADATION_INTERDITE',
+            ], 422);
+        }
+        $user->update(['role' => $data['role']]);
+
+        return response()->json([
+            'message' => 'Rôle de l\'utilisateur mis à jour avec succès.',
+            'user' => $user,
         ]);
     }
-    
+
+    public  function authoriser(Request $request, User $user): JsonResponse
+    {
+        $refus = $this->refuserSiNonAdmin($request);
+        if ($refus) {
+            return $refus;
+        }
+
+        $data = $request->validate([
+            'codes' => 'required|array',
+            'codes.*' => 'required|string',
+        ]);
+
+        $authorisations = Autorisation::whereIn(
+            'code',
+            $data['codes']
+        )->get();
+
+        if ($authorisations->count() !== count($data['codes'])) {
+            return response()->json([
+                'message' => 'Certaines autorisations sont invalides.',
+                'code' => 'AUTORISATION_INVALIDE',
+            ], 422);
+        }
+        
+        DB::transaction(function () use ($user, $authorisations) {
+            $user->authorisations()->sync($authorisations->pluck('id')->toArray());
+        });
+        $user->load(['promtions', 'groupes', 'authorisations']);
+        return response()->json([
+            'data' => $user,
+        ],200);
+        
+    }
 }

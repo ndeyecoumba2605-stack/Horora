@@ -18,13 +18,15 @@ use App\Http\Controllers\Api\V1\SeanceController;
     });
 
     Route::middleware('auth:sanctum')->group(function() {
-        Route::get('/user', [UserController::class, 'index']);
-        Route::post('/user', [UserController::class, 'store']);
-        Route::get('/user/{id}', [UserController::class, 'show']);
-        Route::put('/user/{id}', [UserController::class, 'update']);
-        Route::delete('/user/{id}', [UserController::class, 'destroy']);
-        Route::patch('/user/{id}', [UserController::class, 'update']);
-        Route::patch('/user/{id}/statut', [UserController::class, 'toggleStatut']);
+        Route::get('/users', [UserController::class, 'index']);
+        Route::post('/users', [UserController::class, 'store']);
+        Route::get('/users/{user}', [UserController::class, 'show']);
+        Route::put('/users/{user}', [UserController::class, 'update']);
+        Route::patch('/users/{user}', [UserController::class, 'update']);
+        Route::patch('/users/{user}/statut', [UserController::class, 'toggleStatut']);
+        Route::post('/users/{user}/desactiver', [UserController::class, 'desactiver']);
+        Route::post('/users/{user}/role', [UserController::class, 'changerRole']);
+        Route::put('/users/{user}/autorisations', [UserController::class, 'Authoriser']);
     });
 
 Route::middleware('role:ENSEIGNANT,RESPONSABLE_FILIERE, ADMINISTRATEUR')->group(function() {
