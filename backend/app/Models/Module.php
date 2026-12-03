@@ -3,8 +3,36 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Module extends Model
 {
-    //
+    protected $table = 'module';
+
+    protected $fillable = [
+        'intitule',
+        'volume_cm',
+        'volume_td',
+        'volume_tp',
+        'duree_seance',
+        'filiere_id'
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'volume_cm' => 'integer',
+            'volume_td' => 'integer',
+            'volume_tp' => 'integer',
+            'duree_seance' => 'integer',
+            'filiere_id' => 'integer',
+        ];
+    }
+
+    /**
+     * Un module appartient à une filière.
+     */
+    public function filiere(): BelongsTo
+    {
+        return $this->belongsTo(Filiere::class, 'filiere_id');
+    }
 }
