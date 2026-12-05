@@ -8,8 +8,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 class Autorisation extends Model
 {
     protected $table = 'autorisation';
+
+    public $timestamps = false;
+
     protected $fillable = [
         'code',
+        'libelle',
     ];
 
     public function users(): BelongsToMany

@@ -13,7 +13,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['nom', 'email', 'mot_de_passe','role','actif','matricule','est_chef_departement','promotion_id'])]
+#[Fillable(['nom', 'prenom', 'email', 'mot_de_passe','role','actif','matricule','est_chef_departement','promotion_id'])]
 #[Hidden(['mot_de_passe', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -37,14 +37,22 @@ class User extends Authenticatable
         ];
     }
 
+      /**
+     * Indique à Laravel le nom de la colonne contenant le mot de passe.
+     */
+    public function getAuthPasswordName(): string
+    {
+        return 'mot_de_passe';
+    }
+
     public function disponibilites(): HasMany
     {
         return $this->hasMany(Disponibilite::class, 'enseignant_id');
     }
 
-    public function seances(): HasMany
+    public function Occupations(): HasMany
     {
-        return $this->hasMany(Seance::class, 'enseignant_id');
+        return $this->hasMany(Occupation::class, 'enseignant_id');
     }
 
     public function autorisations(): BelongsToMany

@@ -15,7 +15,7 @@ class Salle extends Model
         'capacite',
         'batiment',
         'etage',
-        'indication_access',
+        'indication_acces',
         'accessible_pmr',
         'actif',
     ];

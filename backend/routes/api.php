@@ -28,18 +28,14 @@ use App\Http\Controllers\Api\V1\SalleOccupationController;
         Route::get('auth/me', [AuthController::class, 'me']);
     });
 
-    Route::middleware('role:ADMINISTRATEUR')->group(function () {
-        Route::apiResource('users', UserController::class);
-    });
-
+       
     Route::middleware('auth:sanctum')->group(function() {
         Route::get('/users', [UserController::class, 'index']);
         Route::post('/users', [UserController::class, 'store']);
         Route::get('/users/{user}', [UserController::class, 'show']);
         Route::patch('/users/{user}', [UserController::class, 'update']);
-        Route::patch('/users/{user}/statut', [UserController::class, 'toggleStatut']);
         Route::post('/users/{user}/desactiver', [UserController::class, 'desactiver']);
-        Route::post('/users/{user}/role', [UserController::class, 'changerRole']);
+        Route::put('/users/{user}/role', [UserController::class, 'changerRole']);
         Route::put('/users/{user}/autorisations', [UserController::class, 'Authoriser']);
     });
 
@@ -60,7 +56,7 @@ use App\Http\Controllers\Api\V1\SalleOccupationController;
         Route::post('/equipements', [EquipementController::class, 'store']);
     });
 
-    Route::middleware('auth:santum')->group(function(){
+    Route::middleware('auth:sanctum')->group(function(){
         Route::get('/filieres', [FiliereController::class, 'index']);
         Route::post('/filieres', [FiliereController::class, 'store']);
         Route::get('/filieres/{id}/modules', [FiliereController::class, 'modules']);
@@ -70,13 +66,13 @@ use App\Http\Controllers\Api\V1\SalleOccupationController;
         Route::post('/filieres/{id}/promotions', [FiliereController::class, 'ajouterPromotion']);
     });
 
-    Route::middleware('auth:santum')->group(function(){
+    Route::middleware('auth:sanctum')->group(function(){
         Route::get('/periodes-calendrier', [PeriodeCalendrierController::class, 'index']);
         Route::post('/periodes-calendrier', [PeriodeCalendrierController::class, 'store']);
         Route::delete('/periodes-calendrier/{id}', [PeriodeCalendrierController::class, 'destroy']);
     });
 
-    Route::middleware('auth:santum')->group(function(){
+    Route::middleware('auth:sanctum')->group(function(){
         Route::get('/emplois-du-temps', [EmploiDuTempsController::class, 'index']);
         Route::post('/emplois-du-temps', [EmploiDuTempsController::class, 'store']);
         Route::get('/emplois-du-temps/{id}', [EmploiDuTempsController::class, 'show']);

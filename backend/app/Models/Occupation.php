@@ -21,13 +21,17 @@ class Occupation extends Model
         'edt_id',
         'enseignant_id',
         'serie_id',
-        'salle_id'
+        'motif',
+        'effectif',
+        'demandeur_id',
+        'valide_par_id',
+        'salle_id',
     ];
 
     protected function casts(): array
     {
         return [
-            'debut' => 'datetime',
+             'debut' => 'datetime',
             'fin' => 'datetime',
             'en_ligne' => 'boolean',
             'module_id' => 'integer',
@@ -35,6 +39,9 @@ class Occupation extends Model
             'edt_id' => 'integer',
             'enseignant_id' => 'integer',
             'serie_id' => 'integer',
+            'effectif' => 'integer',
+            'demandeur_id' => 'integer',
+            'valide_par_id' => 'integer',
             'salle_id' => 'integer',
         ];
     }
@@ -78,4 +85,18 @@ class Occupation extends Model
             'groupe_id'
         );
     }
+
+    public function demandeur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'demandeur_id');
+    }
+
+    /**
+     * Utilisateur ayant validé la réservation.
+     */
+    public function validateur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'valide_par_id');
+    }
+
 }

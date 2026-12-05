@@ -9,8 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Promotion extends Model
 {
     protected $table = 'promotion';
-
-    protected $primaryKey = 'id';
+    
 
     protected $fillable = [
         'filiere_id',
