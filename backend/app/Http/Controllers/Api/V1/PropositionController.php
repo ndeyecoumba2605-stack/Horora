@@ -1,0 +1,269 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Models\PropositionCreneau;
+use App\Models\Occupation;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use App\Http\Controllers\Controller;
+
+class PropositionController extends Controller
+{
+    /**
+     * Proposer un créneau à un enseignant.
+     * POST /propositions
+     */
+    public function store(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'RESPONSABLE') {
+            return response()->json([
+                'message' => 'Accès refusé.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'seance_id' => [
+                'required',
+                'integer',
+                'exists:occupation,id'
+            ],
+            'enseignant_id' => [
+                'required',
+                'integer',
+                'exists:utilisateur,id'
+            ],
+            'debut' => ['required', 'date'],
+            'fin' => ['required', 'date', 'after:debut'],
+            'delai_reponse' => ['nullable', 'date', 'after:now']
+        ]);
+
+        // Vérifier que la séance existe
+        $seance = Occupation::with('emploiDuTemps.filiere')
+            ->where('id', $validated['seance_id'])
+            ->where('type', 'SEANCE')
+            ->first();
+
+        if (!$seance) {
+            return response()->json([
+                'message' => 'Séance introuvable.'
+            ], 404);
+        }
+
+        // Vérifier que le responsable gère cette filière
+        if ($seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+            return response()->json([
+                'message' => 'Vous ne gérez pas cette filière.'
+            ], 403);
+        }
+
+        // Vérifier que l'utilisateur est bien un enseignant
+        $enseignant = DB::table('utilisateur')
+            ->where('id', $validated['enseignant_id'])
+            ->where('role', 'ENSEIGNANT')
+            ->exists();
+
+        if (!$enseignant) {
+            return response()->json([
+                'message' => 'L\'utilisateur sélectionné n\'est pas un enseignant.'
+            ], 422);
+        }
+
+        // Vérifier que l'enseignant correspond à la séance
+        if ($seance->enseignant_id != $validated['enseignant_id']) {
+            return response()->json([
+                'message' => 'Cet enseignant ne correspond pas à la séance.'
+            ], 422);
+        }
+
+        // Créer la proposition
+        $proposition = PropositionCreneau::create([
+            'debut' => $validated['debut'],
+            'fin' => $validated['fin'],
+            'statut' => 'PROPOSE',
+            'delai_reponse' => $validated['delai_reponse'] ?? null,
+            'occupation_id' => $seance->id,
+            'enseignant_id' => $validated['enseignant_id']
+        ]);
+
+        return response()->json($proposition, 201);
+    }
+
+
+    /**
+     * Accepter un créneau proposé.
+     * POST /propositions/{id}/accepter
+     */
+    public function accepter(Request $request, int $id)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'ENSEIGNANT') {
+            return response()->json([
+                'message' => 'Accès refusé.'
+            ], 403);
+        }
+
+        return DB::transaction(function () use ($user, $id) {
+
+            $proposition = PropositionCreneau::with('seance')
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            // Vérifier que la proposition concerne cet enseignant
+            if ($proposition->enseignant_id != $user->id) {
+                return response()->json([
+                    'message' => 'Cette proposition ne vous est pas destinée.'
+                ], 403);
+            }
+
+            if ($proposition->statut !== 'PROPOSE') {
+                return response()->json([
+                    'message' => 'Cette proposition ne peut plus être acceptée.'
+                ], 422);
+            }
+
+            // Vérifier le délai de réponse
+            if (
+                $proposition->delai_reponse &&
+                now()->greaterThan($proposition->delai_reponse)
+            ) {
+                return response()->json([
+                    'message' => 'Le délai de réponse est dépassé.'
+                ], 422);
+            }
+
+            // Appliquer le nouveau créneau à la séance
+            $proposition->seance->update([
+                'debut' => $proposition->debut,
+                'fin' => $proposition->fin
+            ]);
+
+            $proposition->update([
+                'statut' => 'ACCEPTE'
+            ]);
+
+            return response()->json(
+                $proposition->fresh(),
+                200
+            );
+        });
+    }
+
+
+    /**
+     * Refuser avec une contre-proposition.
+     * POST /propositions/{id}/refuser
+     */
+    public function refuser(Request $request, int $id)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'ENSEIGNANT') {
+            return response()->json([
+                'message' => 'Accès refusé.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'contre_debut' => ['required', 'date'],
+            'contre_fin' => ['required', 'date', 'after:contre_debut']
+        ]);
+
+        $proposition = PropositionCreneau::findOrFail($id);
+
+        if ($proposition->enseignant_id != $user->id) {
+            return response()->json([
+                'message' => 'Cette proposition ne vous est pas destinée.'
+            ], 403);
+        }
+
+        if ($proposition->statut !== 'PROPOSE') {
+            return response()->json([
+                'message' => 'Cette proposition ne peut plus être refusée.'
+            ], 422);
+        }
+
+        if (
+            $proposition->delai_reponse &&
+            now()->greaterThan($proposition->delai_reponse)
+        ) {
+            return response()->json([
+                'message' => 'Le délai de réponse est dépassé.'
+            ], 422);
+        }
+
+        /*
+         * Enregistrer la contre-proposition.
+         */
+        $proposition->update([
+            'debut' => $validated['contre_debut'],
+            'fin' => $validated['contre_fin'],
+            'statut' => 'CONTRE_PROPOSE'
+        ]);
+
+        return response()->json(
+            $proposition->fresh(),
+            200
+        );
+    }
+
+
+    /**
+     * Valider la contre-proposition.
+     * POST /propositions/{id}/valider
+     */
+    public function valider(Request $request, int $id)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'RESPONSABLE') {
+            return response()->json([
+                'message' => 'Accès refusé.'
+            ], 403);
+        }
+
+        return DB::transaction(function () use ($user, $id) {
+
+            $proposition = PropositionCreneau::with(
+                'seance.emploiDuTemps.filiere'
+            )
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            // Vérifier que le responsable gère la filière
+            if (
+                $proposition->seance->emploiDuTemps->filiere->responsable_id
+                != $user->id
+            ) {
+                return response()->json([
+                    'message' => 'Vous ne gérez pas cette filière.'
+                ], 403);
+            }
+
+            if ($proposition->statut !== 'CONTRE_PROPOSE') {
+                return response()->json([
+                    'message' => 'Aucune contre-proposition à valider.'
+                ], 422);
+            }
+
+            // Appliquer le créneau proposé par l'enseignant
+            $proposition->seance->update([
+                'debut' => $proposition->debut,
+                'fin' => $proposition->fin
+            ]);
+
+            $proposition->update([
+                'statut' => 'VALIDE'
+            ]);
+
+            return response()->json(
+                $proposition->fresh(),
+                200
+            );
+        });
+    }
+}

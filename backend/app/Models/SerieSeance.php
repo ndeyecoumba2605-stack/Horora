@@ -26,6 +26,9 @@ class SerieSeance extends Model
     protected $casts = [
         'jour_semaine' => 'integer',
         'date_debut' => 'date',
+        'module_id' => 'integer',
+        'promotion_id' => 'integer',
+        'groupe_id' => 'integer',
     ];
 
     public function module(): BelongsTo

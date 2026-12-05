@@ -160,4 +160,45 @@ class FiliereController extends Controller
             'salle_ids' => $data['salle_ids'],
         ], 200);
     }
+
+    public function promotions(int $id)
+    {
+        $filiere = Filiere::findOrFail($id);
+
+        return response()->json(
+            $filiere->promotions,
+            200
+        );
+    }
+
+    public function ajouterPromotion(Request $request, int $id)
+    {
+        $user = $request->user();
+
+        $filiere = Filiere::findOrFail($id);
+
+        // Vérification des autorisations
+        if (
+            $user->role !== 'ADMINISTRATEUR' &&
+            !(
+                $user->role === 'RESPONSABLE' &&
+                $filiere->responsable_id === $user->id
+            )
+        ) {
+            return response()->json([
+                'message' => 'Accès refusé.'
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'nom' => 'required|string|max:100',
+            'annee' => 'required|string|max:9',
+            'effectif' => 'required|integer|min:0',
+            'groupes_tp_fixes' => 'sometimes|boolean',
+        ]);
+
+        $promotion = $filiere->promotions()->create($validated);
+
+        return response()->json($promotion, 201);
+    }
 }

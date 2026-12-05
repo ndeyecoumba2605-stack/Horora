@@ -56,4 +56,24 @@ class User extends Authenticatable
             'autorisation_id'
         );
     }
+
+    public function promotion()
+    {
+        return $this->belongsTo(Promotion::class, 'promotion_id');
+    }
+
+    public function groupes()
+    {
+        return $this->belongsToMany(
+            Groupe::class,
+            'etudiant_groupe',
+            'utilisateur_id',
+            'groupe_id'
+        );
+    }
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(Notification::class, 'utilisateur_id');
+    }
 }
