@@ -1,0 +1,3589 @@
+openapi: 3.0.3
+info:
+  title: API Réservation de salles et emplois du temps – Thème 5
+  version: 1.0.0
+  description: 'Contrat d''API (S09). Le client ne parle jamais à la base : toutes les règles critiques sont appliquées côté serveur.
+
+
+    Aucune réservation ponctuelle : une salle n''est occupée que par une séance, créée dans un emploi du temps. Le rôle Scolarité consulte l''occupation
+    en temps réel et l''historique, en lecture seule.
+
+
+    Règles de séance : CM et TD ciblent la promotion entière (salle normale ou amphithéâtre) ; un TP a lieu en laboratoire et cible la promotion
+    entière ou des groupes ; un TP n''est jamais en ligne ; un créneau où l''enseignant n''est disponible qu''en ligne donne une séance en ligne
+    sans salle. Un responsable n''agit que sur ses filières.
+
+
+    Conventions : dates en ISO 8601 UTC (timestamptz) ; erreurs 409 pour tout conflit (la base renvoie SQLSTATE 23P01, traduit par Laravel) ;
+    422 pour les données invalides ou règles métier (délai d''annulation, disponibilités...) ; 403 pour un droit refusé par une Policy.'
+servers:
+- url: http://localhost:8000/api/v1
+  description: Développement
+security:
+- bearerAuth: []
+tags:
+- name: Authentification
+- name: users
+- name: Salles
+- name: Structure
+- name: Disponibilités
+- name: Emplois du temps
+- name: Séances
+- name: Demandes
+- name: Propositions
+- name: Calendrier
+- name: Notifications
+- name: Statistiques
+paths:
+  /auth/login:
+    post:
+      tags:
+      - Authentification
+      summary: Se connecter
+      x-roles:
+      - PUBLIC
+      description: 'Rôles autorisés : PUBLIC.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Connexion'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+        '401':
+          description: Non authentifié
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+      security: []
+  /auth/logout:
+    post:
+      tags:
+      - Authentification
+      summary: Se déconnecter
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      responses:
+        '204':
+          description: Succès (sans contenu)
+  /auth/me:
+    get:
+      tags:
+      - Authentification
+      summary: user connecté et ses droits
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+  /users:
+    get:
+      tags:
+      - users
+      summary: Lister les users
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: actif
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    post:
+      tags:
+      - users
+      summary: Créer un compte
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /users/{id}:
+    get:
+      tags:
+      - users
+      summary: Détail d'un user
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    patch:
+      tags:
+      - users
+      summary: Modifier un user
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreation'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /users/{id}/desactiver:
+    post:
+      tags:
+      - users
+      summary: Désactiver un compte
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /users/{id}/role:
+    put:
+      tags:
+      - users
+      summary: Attribuer un rôle
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum:
+                  - ADMINISTRATEUR
+                  - RESPONSABLE
+                  - ENSEIGNANT
+                  - ETUDIANT
+                  - SCOLARITE
+              required:
+              - role
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /users/{id}/autorisations:
+    put:
+      tags:
+      - users
+      summary: Donner des autorisations
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                codes:
+                  type: array
+                  items:
+                    type: string
+              required:
+              - codes
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /salles:
+    get:
+      tags:
+      - Salles
+      summary: Lister les salles
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: capacite_min
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: accessible_pmr
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - name: actif
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Salle'
+    post:
+      tags:
+      - Salles
+      summary: Ajouter une salle
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalleCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salle'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /salles/libres:
+    get:
+      tags:
+      - Salles
+      summary: Salles libres sur un créneau (choix de la salle pour une séance)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE.'
+      parameters:
+      - name: debut
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: fin
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: effectif
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: accessible_pmr
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Salle'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /salles/{id}:
+    get:
+      tags:
+      - Salles
+      summary: Détail d'une salle
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salle'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    patch:
+      tags:
+      - Salles
+      summary: Modifier une salle
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SalleCreation'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salle'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /salles/{id}/desactiver:
+    post:
+      tags:
+      - Salles
+      summary: Retirer une salle (annule ses occupations futures)
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salle'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /salles/{id}/equipements:
+    put:
+      tags:
+      - Salles
+      summary: Définir les équipements d'une salle
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                equipement_ids:
+                  type: array
+                  items:
+                    type: integer
+              required:
+              - equipement_ids
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salle'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /salles/{id}/historique:
+    get:
+      tags:
+      - Salles
+      summary: Historique d'occupation d'une salle
+      x-roles:
+      - SCOLARITE
+      description: 'Rôles autorisés : SCOLARITE.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: debut
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: fin
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvenementCalendrier'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /equipements:
+    get:
+      tags:
+      - Salles
+      summary: Lister les équipements
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT.'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Equipement'
+    post:
+      tags:
+      - Salles
+      summary: Créer un équipement
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nom:
+                  type: string
+              required:
+              - nom
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Equipement'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /filieres:
+    get:
+      tags:
+      - Structure
+      summary: Lister les filières
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Filiere'
+    post:
+      tags:
+      - Structure
+      summary: Créer une filière
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                nom:
+                  type: string
+                responsable_id:
+                  type: integer
+              required:
+              - code
+              - nom
+              - responsable_id
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Filiere'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /filieres/{id}/modules:
+    get:
+      tags:
+      - Structure
+      summary: Modules d'une filière (volume horaire restant)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Module'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    post:
+      tags:
+      - Structure
+      summary: Ajouter un module (volumes CM, TD, TP)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /filieres/{id}/labos:
+    put:
+      tags:
+      - Structure
+      summary: Autoriser des labos pour une filière (limite le choix du labo des TP)
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                salle_ids:
+                  type: array
+                  items:
+                    type: integer
+              required:
+              - salle_ids
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Filiere'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /periodes-calendrier:
+    get:
+      tags:
+      - Structure
+      summary: Calendrier du semestre (fériés, vacances, examens)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT.'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PeriodeCalendrier'
+    post:
+      tags:
+      - Structure
+      summary: Ajouter une période
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                  - FERIE
+                  - VACANCES
+                  - EXAMEN
+                debut:
+                  type: string
+                  format: date
+                fin:
+                  type: string
+                  format: date
+                libelle:
+                  type: string
+              required:
+              - type
+              - debut
+              - fin
+              - libelle
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodeCalendrier'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /periodes-calendrier/{id}:
+    delete:
+      tags:
+      - Structure
+      summary: Supprimer une période
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: Succès (sans contenu)
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /enseignants/{id}/disponibilites:
+    get:
+      tags:
+      - Disponibilités
+      summary: Disponibilités et indisponibilités d'un enseignant
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Disponibilite'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    post:
+      tags:
+      - Disponibilités
+      summary: Saisir une disponibilité ou une indisponibilité
+      x-roles:
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisponibiliteCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Disponibilite'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /disponibilites/{id}:
+    delete:
+      tags:
+      - Disponibilités
+      summary: Supprimer une disponibilité
+      x-roles:
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: Succès (sans contenu)
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /emplois-du-temps:
+    get:
+      tags:
+      - Emplois du temps
+      summary: 'Lister les emplois du temps (étudiants et enseignants : publiés seulement)'
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: filiere_id
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: statut
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EmploiDuTemps'
+    post:
+      tags:
+      - Emplois du temps
+      summary: Créer un emploi du temps (brouillon)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmploiDuTempsCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmploiDuTemps'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /emplois-du-temps/{id}:
+    get:
+      tags:
+      - Emplois du temps
+      summary: Détail d'un emploi du temps
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmploiDuTemps'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /emplois-du-temps/{id}/publier:
+    post:
+      tags:
+      - Emplois du temps
+      summary: Publier (notifie les personnes concernées)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmploiDuTemps'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+  /emplois-du-temps/{id}/seances:
+    post:
+      tags:
+      - Emplois du temps
+      summary: Ajouter une séance (contrôle des conflits)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeanceCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seance'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /emplois-du-temps/{id}/series:
+    post:
+      tags:
+      - Emplois du temps
+      summary: Planifier un cours récurrent (tout ou rien)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SerieCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SerieResultat'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /seances/{id}:
+    get:
+      tags:
+      - Séances
+      summary: Détail d'une séance
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seance'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    patch:
+      tags:
+      - Séances
+      summary: Modifier une séance ou une série à partir de cette date
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeanceModification'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seance'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /seances/{id}/en-ligne:
+    post:
+      tags:
+      - Séances
+      summary: Passer un cours en ligne (libère la salle)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières), ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seance'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /seances/{id}/annuler:
+    post:
+      tags:
+      - Séances
+      summary: Annuler une séance (occurrence)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seance'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /demandes:
+    post:
+      tags:
+      - Demandes
+      summary: Faire une demande de changement ou d'annulation (24 h avant, justificatif)
+      x-roles:
+      - ENSEIGNANT
+      description: 'Rôles autorisés : ENSEIGNANT.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemandeCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Demande'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+    get:
+      tags:
+      - Demandes
+      summary: Lister les demandes (les siennes ; toutes pour le responsable)
+      x-roles:
+      - RESPONSABLE
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : RESPONSABLE, ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: statut
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Demande'
+  /demandes/{id}/accepter:
+    post:
+      tags:
+      - Demandes
+      summary: Accepter une demande (applique l'annulation ou le changement)
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Demande'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+  /demandes/{id}/refuser:
+    post:
+      tags:
+      - Demandes
+      summary: Refuser une demande
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Demande'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /propositions:
+    post:
+      tags:
+      - Propositions
+      summary: Proposer un créneau à un enseignant
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropositionCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposition'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+    get:
+      tags:
+      - Propositions
+      summary: Lister les propositions
+      x-roles:
+      - RESPONSABLE
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : RESPONSABLE, ENSEIGNANT (ses propres données).'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Proposition'
+  /propositions/{id}/accepter:
+    post:
+      tags:
+      - Propositions
+      summary: Accepter un créneau proposé
+      x-roles:
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposition'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+  /propositions/{id}/refuser:
+    post:
+      tags:
+      - Propositions
+      summary: Refuser avec contre-proposition
+      x-roles:
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContreProposition'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposition'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /propositions/{id}/valider:
+    post:
+      tags:
+      - Propositions
+      summary: Valider la contre-proposition
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposition'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '409':
+          description: 'Conflit : salle, enseignant (occupé ou indisponible) ou groupe'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurConflit'
+  /calendrier/enseignants/{id}:
+    get:
+      tags:
+      - Calendrier
+      summary: Planning personnel d'un enseignant
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT (ses propres données)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: debut
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: fin
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvenementCalendrier'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /calendrier/salles:
+    get:
+      tags:
+      - Calendrier
+      summary: Vue par salle (une colonne par salle)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - SCOLARITE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, SCOLARITE.'
+      parameters:
+      - name: date
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VueSalles'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /notifications:
+    get:
+      tags:
+      - Notifications
+      summary: Mes notifications
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: lue
+        in: query
+        required: false
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+  /notifications/{id}/lue:
+    post:
+      tags:
+      - Notifications
+      summary: Marquer une notification comme lue
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /statistiques/occupation:
+    get:
+      tags:
+      - Statistiques
+      summary: Taux d'occupation des salles
+      x-roles:
+      - ADMINISTRATEUR
+      description: 'Rôles autorisés : ADMINISTRATEUR.'
+      parameters:
+      - name: debut
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: fin
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TauxOccupation'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /filieres/{id}/promotions:
+    get:
+      tags:
+      - Structure
+      summary: Promotions d'une filière
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Promotion'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    post:
+      tags:
+      - Structure
+      summary: Créer une promotion
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promotion'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /promotions/{id}:
+    patch:
+      tags:
+      - Structure
+      summary: Modifier une promotion (effectif, groupes de TP fixes ou non)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromotionCreation'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Promotion'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /promotions/{id}/groupes:
+    get:
+      tags:
+      - Structure
+      summary: Groupes de TP d'une promotion
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: module_id
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Groupe'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+    post:
+      tags:
+      - Structure
+      summary: Créer un groupe de TP
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GroupeCreation'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Groupe'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /promotions/{id}/groupes/repartition:
+    post:
+      tags:
+      - Structure
+      summary: Répartir la promotion en groupes selon la capacité du labo (effectif / capacité, arrondi au-dessus)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Repartition'
+      responses:
+        '201':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Groupe'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /groupes/{id}/etudiants:
+    put:
+      tags:
+      - Structure
+      summary: Définir les étudiants d'un groupe
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                etudiant_ids:
+                  type: array
+                  items:
+                    type: integer
+              required:
+              - etudiant_ids
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Groupe'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /modules/{id}:
+    patch:
+      tags:
+      - Structure
+      summary: Modifier un module (avertissement si déjà planifié)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleCreation'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Données invalides ou règle métier non respectée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
+  /calendrier/promotions/{id}:
+    get:
+      tags:
+      - Calendrier
+      summary: Événements d'une promotion (CM, TD, TP, filtrables par groupe)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT (ses propres données)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: debut
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: fin
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: groupe_id
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvenementCalendrier'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /calendrier/etudiants/{id}:
+    get:
+      tags:
+      - Calendrier
+      summary: Emploi du temps personnel d'un étudiant (sa promotion et ses groupes de TP)
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ETUDIANT (ses propres données)
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ETUDIANT (ses propres données).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      - name: debut
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      - name: fin
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EvenementCalendrier'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+  /salles/occupation-temps-reel:
+    get:
+      tags:
+      - Salles
+      summary: Occupation des salles en temps réel (libre ou occupée)
+      x-roles:
+      - SCOLARITE
+      description: 'Rôles autorisés : SCOLARITE.'
+      parameters:
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EtatSalle'
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Jeton Laravel Sanctum (ou cookie de session en mode SPA)
+  schemas:
+    Erreur:
+      type: object
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+      required:
+      - message
+      - code
+    ErreurValidation:
+      type: object
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+        erreurs:
+          $ref: '#/components/schemas/Champ'
+      required:
+      - message
+      - code
+      - erreurs
+    Champ:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+      example:
+        debut:
+        - La date de début est requise.
+    Conflit:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - SALLE
+          - ENSEIGNANT_OCCUPE
+          - ENSEIGNANT_INDISPONIBLE
+          - ENSEIGNANT_MODALITE
+          - ETUDIANTS
+          - TP_MEME_MODULE
+          - SALLE_INCOMPATIBLE
+          - CAPACITE
+          - TP_EN_LIGNE
+          - PRE_REQUIS
+        seance_id:
+          type: integer
+        date:
+          type: string
+          format: date
+        message:
+          type: string
+      required:
+      - type
+      - message
+    ErreurConflit:
+      type: object
+      properties:
+        message:
+          type: string
+        code:
+          type: string
+          enum:
+          - CONFLIT
+        conflits:
+          type: array
+          items:
+            $ref: '#/components/schemas/Conflit'
+      required:
+      - message
+      - code
+      - conflits
+    user:
+      type: object
+      properties:
+        id:
+          type: integer
+        nom:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum:
+          - ADMINISTRATEUR
+          - RESPONSABLE
+          - ENSEIGNANT
+          - ETUDIANT
+          - SCOLARITE
+        actif:
+          type: boolean
+        matricule:
+          type: string
+        est_chef_departement:
+          type: boolean
+        promotion_id:
+          type: integer
+        groupe_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - id
+      - nom
+      - email
+      - role
+      - actif
+    userCreation:
+      type: object
+      properties:
+        nom:
+          type: string
+        email:
+          type: string
+        mot_de_passe:
+          type: string
+        role:
+          type: string
+          enum:
+          - ADMINISTRATEUR
+          - RESPONSABLE
+          - ENSEIGNANT
+          - ETUDIANT
+          - SCOLARITE
+        matricule:
+          type: string
+        est_chef_departement:
+          type: boolean
+        promotion_id:
+          type: integer
+        groupe_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - nom
+      - email
+      - mot_de_passe
+      - role
+    Connexion:
+      type: object
+      properties:
+        email:
+          type: string
+        mot_de_passe:
+          type: string
+      required:
+      - email
+      - mot_de_passe
+    Session:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/user'
+        token:
+          type: string
+      required:
+      - user
+    Salle:
+      type: object
+      properties:
+        id:
+          type: integer
+        numero:
+          type: string
+        type:
+          type: string
+          enum:
+          - SALLE
+          - AMPHI
+          - LABO
+        capacite:
+          type: integer
+        batiment:
+          type: string
+        etage:
+          type: integer
+        indication_acces:
+          type: string
+        accessible_pmr:
+          type: boolean
+        actif:
+          type: boolean
+        equipements:
+          type: array
+          items:
+            $ref: '#/components/schemas/Equipement'
+      required:
+      - id
+      - numero
+      - type
+      - capacite
+      - accessible_pmr
+      - actif
+    SalleCreation:
+      type: object
+      properties:
+        numero:
+          type: string
+        type:
+          type: string
+          enum:
+          - SALLE
+          - AMPHI
+          - LABO
+        capacite:
+          type: integer
+        batiment:
+          type: string
+        etage:
+          type: integer
+        indication_acces:
+          type: string
+        accessible_pmr:
+          type: boolean
+      required:
+      - numero
+      - type
+      - capacite
+    Equipement:
+      type: object
+      properties:
+        id:
+          type: integer
+        nom:
+          type: string
+      required:
+      - id
+      - nom
+    Filiere:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        nom:
+          type: string
+        responsable_id:
+          type: integer
+      required:
+      - id
+      - code
+      - nom
+      - responsable_id
+    Groupe:
+      type: object
+      properties:
+        id:
+          type: integer
+        nom:
+          type: string
+        effectif:
+          type: integer
+        promotion_id:
+          type: integer
+        module_id:
+          type: integer
+      required:
+      - id
+      - nom
+      - effectif
+      - promotion_id
+    Module:
+      type: object
+      properties:
+        id:
+          type: integer
+        intitule:
+          type: string
+        volume_cm:
+          type: integer
+        volume_td:
+          type: integer
+        volume_tp:
+          type: integer
+        duree_seance:
+          type: integer
+        filiere_id:
+          type: integer
+        heures_restantes:
+          $ref: '#/components/schemas/HeuresRestantes'
+      required:
+      - id
+      - intitule
+      - volume_cm
+      - volume_td
+      - volume_tp
+      - duree_seance
+      - filiere_id
+    PeriodeCalendrier:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum:
+          - FERIE
+          - VACANCES
+          - EXAMEN
+        debut:
+          type: string
+          format: date
+        fin:
+          type: string
+          format: date
+        libelle:
+          type: string
+      required:
+      - id
+      - type
+      - debut
+      - fin
+      - libelle
+    Disponibilite:
+      type: object
+      properties:
+        id:
+          type: integer
+        nature:
+          type: string
+          enum:
+          - DISPONIBLE
+          - INDISPONIBLE
+        modalite:
+          type: string
+          enum:
+          - PRESENTIEL
+          - EN_LIGNE
+          - LES_DEUX
+        jour_semaine:
+          type: integer
+        heure_debut:
+          type: string
+          pattern: ^[0-2][0-9]:[0-5][0-9]$
+          description: HH:MM
+        heure_fin:
+          type: string
+          pattern: ^[0-2][0-9]:[0-5][0-9]$
+          description: HH:MM
+        date_debut:
+          type: string
+          format: date
+        date_fin:
+          type: string
+          format: date
+        enseignant_id:
+          type: integer
+      required:
+      - id
+      - nature
+      - enseignant_id
+    DisponibiliteCreation:
+      type: object
+      properties:
+        nature:
+          type: string
+          enum:
+          - DISPONIBLE
+          - INDISPONIBLE
+        modalite:
+          type: string
+          enum:
+          - PRESENTIEL
+          - EN_LIGNE
+          - LES_DEUX
+        jour_semaine:
+          type: integer
+        heure_debut:
+          type: string
+          pattern: ^[0-2][0-9]:[0-5][0-9]$
+          description: HH:MM
+        heure_fin:
+          type: string
+          pattern: ^[0-2][0-9]:[0-5][0-9]$
+          description: HH:MM
+        date_debut:
+          type: string
+          format: date
+        date_fin:
+          type: string
+          format: date
+      required:
+      - nature
+    EmploiDuTemps:
+      type: object
+      properties:
+        id:
+          type: integer
+        semestre:
+          type: string
+        statut:
+          type: string
+          enum:
+          - BROUILLON
+          - PUBLIE
+        version:
+          type: integer
+        date_publication:
+          type: string
+          format: date
+        filiere_id:
+          type: integer
+      required:
+      - id
+      - semestre
+      - statut
+      - version
+      - filiere_id
+    EmploiDuTempsCreation:
+      type: object
+      properties:
+        semestre:
+          type: string
+        filiere_id:
+          type: integer
+      required:
+      - semestre
+      - filiere_id
+    Seance:
+      type: object
+      properties:
+        id:
+          type: integer
+        debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        statut:
+          type: string
+          enum:
+          - CONFIRMEE
+          - ANNULEE
+        type_seance:
+          type: string
+          enum:
+          - CM
+          - TD
+          - TP
+        en_ligne:
+          type: boolean
+        module_id:
+          type: integer
+        promotion_id:
+          type: integer
+        edt_id:
+          type: integer
+        enseignant_id:
+          type: integer
+        salle_id:
+          type: integer
+        serie_id:
+          type: integer
+        groupe_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - id
+      - debut
+      - fin
+      - statut
+      - type_seance
+      - en_ligne
+      - module_id
+      - promotion_id
+      - edt_id
+      - enseignant_id
+      - groupe_ids
+      description: 'Seule façon d''occuper une salle. CM et TD : promotion entière (groupe_ids vide). TP : en laboratoire, jamais en ligne, promotion
+        entière ou groupes. Si l''enseignant n''est disponible qu''en ligne sur le créneau, la séance est automatiquement en ligne, sans salle.'
+    SeanceCreation:
+      type: object
+      properties:
+        module_id:
+          type: integer
+        enseignant_id:
+          type: integer
+        promotion_id:
+          type: integer
+        groupe_ids:
+          type: array
+          items:
+            type: integer
+        type_seance:
+          type: string
+          enum:
+          - CM
+          - TD
+          - TP
+        salle_id:
+          type: integer
+        en_ligne:
+          type: boolean
+        debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      required:
+      - module_id
+      - enseignant_id
+      - promotion_id
+      - type_seance
+      - debut
+      - fin
+      description: CM et TD ciblent la promotion entière ; un TP cible la promotion entière ou une liste de groupes (groupe_ids). en_ligne n'est
+        utile que si l'enseignant est disponible « les deux » (présentiel par défaut).
+    SeanceModification:
+      type: object
+      properties:
+        portee:
+          type: string
+          enum:
+          - SEANCE
+          - SERIE_A_PARTIR_DE_CETTE_DATE
+        debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        salle_id:
+          type: integer
+        enseignant_id:
+          type: integer
+      required:
+      - portee
+    SerieCreation:
+      type: object
+      properties:
+        module_id:
+          type: integer
+        enseignant_id:
+          type: integer
+        promotion_id:
+          type: integer
+        groupe_id:
+          type: integer
+        type_seance:
+          type: string
+          enum:
+          - CM
+          - TD
+          - TP
+        salle_id:
+          type: integer
+        en_ligne:
+          type: boolean
+        jour_semaine:
+          type: integer
+        heure_debut:
+          type: string
+          pattern: ^[0-2][0-9]:[0-5][0-9]$
+          description: HH:MM
+        heure_fin:
+          type: string
+          pattern: ^[0-2][0-9]:[0-5][0-9]$
+          description: HH:MM
+        date_debut:
+          type: string
+          format: date
+      required:
+      - module_id
+      - enseignant_id
+      - promotion_id
+      - type_seance
+      - jour_semaine
+      - heure_debut
+      - heure_fin
+      - date_debut
+    SerieResultat:
+      type: object
+      properties:
+        serie_id:
+          type: integer
+        nombre_seances:
+          type: integer
+        heures_planifiees:
+          type: integer
+        seances:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seance'
+      required:
+      - serie_id
+      - nombre_seances
+      - heures_planifiees
+      - seances
+    DemandeCreation:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - CHANGEMENT
+          - ANNULATION
+        seance_id:
+          type: integer
+        motif:
+          type: string
+        nouveau_debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        nouvelle_fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        justificatif:
+          type: string
+      required:
+      - type
+      - seance_id
+      - motif
+    Demande:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+          enum:
+          - CHANGEMENT
+          - ANNULATION
+        statut:
+          type: string
+          enum:
+          - EN_ATTENTE
+          - ACCEPTEE
+          - REFUSEE
+        motif:
+          type: string
+        date_demande:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        nouveau_debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        nouvelle_fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        justificatif:
+          type: string
+        seance_id:
+          type: integer
+        enseignant_id:
+          type: integer
+        traite_par_id:
+          type: integer
+      required:
+      - id
+      - type
+      - statut
+      - motif
+      - date_demande
+      - seance_id
+      - enseignant_id
+    PropositionCreation:
+      type: object
+      properties:
+        seance_id:
+          type: integer
+        enseignant_id:
+          type: integer
+        debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        delai_reponse:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      required:
+      - seance_id
+      - enseignant_id
+      - debut
+      - fin
+    Proposition:
+      type: object
+      properties:
+        id:
+          type: integer
+        debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        statut:
+          type: string
+          enum:
+          - PROPOSE
+          - ACCEPTE
+          - REFUSE
+          - CONTRE_PROPOSE
+          - VALIDE
+        delai_reponse:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        seance_id:
+          type: integer
+        enseignant_id:
+          type: integer
+      required:
+      - id
+      - debut
+      - fin
+      - statut
+      - seance_id
+      - enseignant_id
+    ContreProposition:
+      type: object
+      properties:
+        contre_debut:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        contre_fin:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      required:
+      - contre_debut
+      - contre_fin
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+        message:
+          type: string
+        type:
+          type: string
+        canal:
+          type: string
+          enum:
+          - APPLICATION
+          - EMAIL
+        date_envoi:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        lue:
+          type: boolean
+      required:
+      - id
+      - message
+      - type
+      - canal
+      - date_envoi
+      - lue
+    RefIdNom:
+      type: object
+      properties:
+        id:
+          type: integer
+        nom:
+          type: string
+      required:
+      - id
+      - nom
+    RefSalle:
+      type: object
+      properties:
+        id:
+          type: integer
+        numero:
+          type: string
+      required:
+      - id
+      - numero
+    RefModule:
+      type: object
+      properties:
+        id:
+          type: integer
+        intitule:
+          type: string
+      required:
+      - id
+      - intitule
+    EvenementCalendrier:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        start:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        end:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+        resourceId:
+          type: integer
+        type:
+          type: string
+          enum:
+          - SEANCE
+        statut:
+          type: string
+          enum:
+          - CONFIRMEE
+          - ANNULEE
+        enLigne:
+          type: boolean
+        salle:
+          $ref: '#/components/schemas/RefSalle'
+        enseignant:
+          $ref: '#/components/schemas/RefIdNom'
+        groupes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefIdNom'
+        module:
+          $ref: '#/components/schemas/RefModule'
+        serieId:
+          type: integer
+      required:
+      - id
+      - title
+      - start
+      - end
+      - type
+      - statut
+      - enLigne
+      example:
+        id: 128
+        title: Bases de données (CM)
+        start: '2026-12-07T08:00:00Z'
+        end: '2026-12-07T10:00:00Z'
+        resourceId: 1
+        type: SEANCE
+        statut: CONFIRMEE
+        enLigne: false
+        salle:
+          id: 1
+          numero: A101
+        enseignant:
+          id: 2
+          nom: Ens A
+        groupes: []
+        module:
+          id: 1
+          intitule: Bases de données
+        serieId: 7
+    VueSalles:
+      type: object
+      properties:
+        ressources:
+          type: array
+          items:
+            $ref: '#/components/schemas/RefSalle'
+        evenements:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvenementCalendrier'
+      required:
+      - ressources
+      - evenements
+    TauxOccupation:
+      type: object
+      properties:
+        salle_id:
+          type: integer
+        numero:
+          type: string
+        heures_occupees:
+          type: number
+        heures_disponibles:
+          type: number
+        taux:
+          type: number
+      required:
+      - salle_id
+      - numero
+      - heures_occupees
+      - heures_disponibles
+      - taux
+    Page:
+      type: object
+      properties:
+        page:
+          type: integer
+        par_page:
+          type: integer
+        total:
+          type: integer
+      required:
+      - page
+      - par_page
+      - total
+    Promotion:
+      type: object
+      properties:
+        id:
+          type: integer
+        filiere_id:
+          type: integer
+        nom:
+          type: string
+        annee:
+          type: string
+        effectif:
+          type: integer
+        groupes_tp_fixes:
+          type: boolean
+      required:
+      - id
+      - filiere_id
+      - nom
+      - annee
+      - effectif
+      - groupes_tp_fixes
+    PromotionCreation:
+      type: object
+      properties:
+        nom:
+          type: string
+        annee:
+          type: string
+        effectif:
+          type: integer
+        groupes_tp_fixes:
+          type: boolean
+      required:
+      - nom
+      - annee
+      - effectif
+    GroupeCreation:
+      type: object
+      properties:
+        nom:
+          type: string
+        effectif:
+          type: integer
+        module_id:
+          type: integer
+        etudiant_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - nom
+    Repartition:
+      type: object
+      properties:
+        module_id:
+          type: integer
+        labo_id:
+          type: integer
+        nombre_groupes:
+          type: integer
+      required:
+      - module_id
+      - labo_id
+    HeuresRestantes:
+      type: object
+      properties:
+        cm:
+          type: integer
+        td:
+          type: integer
+        tp:
+          type: integer
+      required:
+      - cm
+      - td
+      - tp
+    ModuleCreation:
+      type: object
+      properties:
+        intitule:
+          type: string
+        volume_cm:
+          type: integer
+        volume_td:
+          type: integer
+        volume_tp:
+          type: integer
+        duree_seance:
+          type: integer
+      required:
+      - intitule
+      - volume_cm
+      - volume_td
+      - volume_tp
+      - duree_seance
+    EtatSalle:
+      type: object
+      properties:
+        salle:
+          $ref: '#/components/schemas/RefSalle'
+        etat:
+          type: string
+          enum:
+          - LIBRE
+          - OCCUPEE
+        seance:
+          $ref: '#/components/schemas/EvenementCalendrier'
+        horodatage:
+          type: string
+          format: date-time
+          description: ISO 8601, UTC
+      required:
+      - salle
+      - etat
+      - horodatage
