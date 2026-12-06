@@ -25,22 +25,40 @@ class SalleController extends Controller
 
     public function index(Request $request)
     {
+        abort_unless(
+            in_array($request->user()->role, [
+                'ADMINISTRATEUR',
+                'RESPONSABLE',
+                'ENSEIGNANT',
+                'ETUDIANT',
+            ], true),
+            403,
+            'Accès interdit.'
+        );
+
+        $filters = $request->validate([
+            'type' => ['sometimes', Rule::in(['SALLE', 'AMPHI', 'LABO'])],
+            'capacite_min' => ['sometimes', 'integer', 'min:1'],
+            'accessible_pmr' => ['sometimes', 'boolean'],
+            'actif' => ['sometimes', 'boolean'],
+        ]);
+
         $query = Salle::with('equipements');
 
-        if ($request->filled('type')) {
-            $query->where('type', $request->type);
+        if (isset($filters['type'])) {
+            $query->where('type', $filters['type']);
         }
 
-        if ($request->filled('capacite_min')) {
-            $query->where('capacite', '>=', $request->capacite_min);
+        if (isset($filters['capacite_min'])) {
+            $query->where('capacite', '>=', $filters['capacite_min']);
         }
 
-        if ($request->has('accessible_pmr')) {
-            $query->where('accessible_pmr', $request->boolean('accessible_pmr'));
+        if (array_key_exists('accessible_pmr', $filters)) {
+            $query->where('accessible_pmr', $filters['accessible_pmr']);
         }
 
-        if ($request->has('actif')) {
-            $query->where('actif', $request->boolean('actif'));
+        if (array_key_exists('actif', $filters)) {
+            $query->where('actif', $filters['actif']);
         }
 
         return response()->json(
@@ -75,8 +93,19 @@ class SalleController extends Controller
         return response()->json($salle, 201);
     }
 
-    public function show(Salle $salle): JsonResponse
+    public function show(Request $request, Salle $salle): JsonResponse
     {
+        abort_unless(
+            in_array($request->user()->role, [
+                'ADMINISTRATEUR',
+                'RESPONSABLE',
+                'ENSEIGNANT',
+                'ETUDIANT',
+            ], true),
+            403,
+            'Accès interdit.'
+        );
+
         $salle->load('equipements');
 
         return response()->json($salle, 200);
@@ -157,6 +186,12 @@ class SalleController extends Controller
 
     public function libres(Request $request): JsonResponse
     {
+        abort_unless(
+            in_array($request->user()->role, ['ADMINISTRATEUR', 'RESPONSABLE'], true),
+            403,
+            'Accès interdit.'
+        );
+
         $data = $request->validate([
             'debut' => 'required|date',
             'fin' => 'required|date|after:debut',

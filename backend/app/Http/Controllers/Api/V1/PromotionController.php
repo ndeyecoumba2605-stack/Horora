@@ -93,12 +93,19 @@ class PromotionController extends Controller
             ],
         ]);
 
+        if (
+            isset($validated['groupes_tp_fixes'])
+            && (bool) $validated['groupes_tp_fixes'] !== (bool) $promotion->groupes_tp_fixes
+            && $promotion->groupes()->exists()
+        ) {
+            return response()->json([
+                'message' => 'Le mode des groupes TP ne peut pas changer tant que des groupes existent.',
+            ], 422);
+        }
+
         $promotion->update($validated);
 
-        return response()->json([
-            'message' => 'Promotion modifiée avec succès.',
-            'promotion' => $promotion->fresh()
-        ], 200);
+        return response()->json($promotion->fresh(), 200);
     }
 
 
@@ -113,7 +120,7 @@ class PromotionController extends Controller
      */
     public function groupes(Request $request, int $id)
     {
-        $promotion = Promotion::find($id);
+        $promotion = Promotion::with('filiere')->find($id);
 
         if (!$promotion) {
             return response()->json([
@@ -133,6 +140,16 @@ class PromotionController extends Controller
             ], 403);
         }
 
+        if (
+            $user->role === 'RESPONSABLE'
+            && (int) $promotion->filiere->responsable_id !== (int) $user->id
+        ) {
+            return response()->json([
+                'message' => 'Vous ne gérez pas cette filière.',
+                'code' => 'ACCES_REFUSE',
+            ], 403);
+        }
+
         $request->validate([
             'module_id' => [
                 'sometimes',
@@ -141,8 +158,7 @@ class PromotionController extends Controller
             ],
         ]);
 
-        $query = Groupe::with(['module', 'etudiants'])
-            ->where('promotion_id', $promotion->id);
+        $query = Groupe::where('promotion_id', $promotion->id);
 
         if ($request->filled('module_id')) {
             $query->where('module_id', $request->module_id);
@@ -194,6 +210,7 @@ class PromotionController extends Controller
             ],
 
             'module_id' => [
+                'sometimes',
                 'nullable',
                 'integer',
                 'exists:module,id',
@@ -210,6 +227,17 @@ class PromotionController extends Controller
                 'exists:utilisateur,id',
             ],
         ]);
+
+        if ($promotion->groupes_tp_fixes && !empty($validated['module_id'])) {
+            return response()->json([
+                'message' => 'Une promotion avec des groupes TP fixes ne peut pas associer un groupe à un module.',
+            ], 422);
+        }
+        if (!$promotion->groupes_tp_fixes && empty($validated['module_id'])) {
+            return response()->json([
+                'message' => 'Un module doit être précisé lorsque les groupes TP ne sont pas fixes.',
+            ], 422);
+        }
 
         // Vérifier que le module appartient à la filière de la promotion.
         if (!empty($validated['module_id'])) {
@@ -239,23 +267,24 @@ class PromotionController extends Controller
 
         $groupe = DB::transaction(function () use ($validated, $promotion) {
 
+            $etudiantIds = $validated['etudiant_ids'] ?? [];
+
             $groupe = $promotion->groupes()->create([
                 'nom' => $validated['nom'],
-                'effectif' => $validated['effectif'] ?? 0,
+                'effectif' => $etudiantIds !== []
+                    ? count($etudiantIds)
+                    : ($validated['effectif'] ?? 0),
                 'module_id' => $validated['module_id'] ?? null,
             ]);
 
-            if (!empty($validated['etudiant_ids'])) {
-                $groupe->etudiants()->sync($validated['etudiant_ids']);
+            if ($etudiantIds !== []) {
+                $groupe->etudiants()->sync($etudiantIds);
             }
 
             return $groupe;
         });
 
-        return response()->json([
-            'message' => 'Groupe ajouté avec succès.',
-            'groupe' => $groupe->load(['module', 'etudiants'])
-        ], 201);
+        return response()->json($groupe, 201);
     }
 
 
@@ -286,7 +315,8 @@ class PromotionController extends Controller
 
         $validated = $request->validate([
             'module_id' => [
-                'required',
+                'sometimes',
+                'nullable',
                 'integer',
                 'exists:module,id',
             ],
@@ -304,10 +334,22 @@ class PromotionController extends Controller
             ],
         ]);
 
-        // Vérifier que le module appartient à la filière.
-        $module = Module::find($validated['module_id']);
+        $groupesTpFixes = (bool) $promotion->groupes_tp_fixes;
+        if ($groupesTpFixes && !empty($validated['module_id'])) {
+            return response()->json([
+                'message' => 'Une promotion avec des groupes TP fixes ne doit pas recevoir de module pour cette répartition.',
+            ], 422);
+        }
+        if (!$groupesTpFixes && empty($validated['module_id'])) {
+            return response()->json([
+                'message' => 'Un module doit être précisé lorsque les groupes TP ne sont pas fixes.',
+            ], 422);
+        }
 
-        if (!$module || $module->filiere_id != $promotion->filiere_id) {
+        $module = !empty($validated['module_id'])
+            ? Module::find($validated['module_id'])
+            : null;
+        if ($module && $module->filiere_id != $promotion->filiere_id) {
             return response()->json([
                 'message' => 'Le module sélectionné ne correspond pas à cette promotion.'
             ], 422);
@@ -344,10 +386,20 @@ class PromotionController extends Controller
             ], 422);
         }
 
+        $nombreEtudiants = DB::table('utilisateur')
+            ->where('role', 'ETUDIANT')
+            ->where('promotion_id', $promotion->id)
+            ->count();
+        $effectifARepartir = max((int) $promotion->effectif, $nombreEtudiants);
+        if ($effectifARepartir <= 0) {
+            return response()->json([
+                'message' => 'La promotion ne contient aucun étudiant à répartir.',
+                'code' => 'EFFECTIF_NUL',
+            ], 422);
+        }
+
         // Calcul du nombre minimal de groupes selon la capacité du laboratoire.
-        $nombreMinimal = (int) ceil(
-            $promotion->effectif / $labo->capacite
-        );
+        $nombreMinimal = (int) ceil($effectifARepartir / $labo->capacite);
 
         // Le nombre demandé ne peut pas être inférieur au minimum nécessaire.
         $nombreGroupes = $validated['nombre_groupes'] ?? $nombreMinimal;
@@ -360,7 +412,11 @@ class PromotionController extends Controller
 
         // Éviter de créer des doublons pour le même module.
         $groupesExistants = Groupe::where('promotion_id', $promotion->id)
-            ->where('module_id', $module->id)
+            ->when(
+                $groupesTpFixes,
+                fn ($query) => $query->whereNull('module_id'),
+                fn ($query) => $query->where('module_id', $module->id)
+            )
             ->exists();
 
         if ($groupesExistants) {
@@ -376,39 +432,51 @@ class PromotionController extends Controller
             $labo
         ) {
             $groupes = [];
+            $etudiantIds = DB::table('utilisateur')
+                ->where('role', 'ETUDIANT')
+                ->where('promotion_id', $promotion->id)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->pluck('id')
+                ->all();
 
-            // Répartir équitablement l'effectif entre les groupes.
-            $effectifBase = intdiv(
-                $promotion->effectif,
-                $nombreGroupes
-            );
-
-            $reste = $promotion->effectif % $nombreGroupes;
+            $effectifsEtudiants = array_fill(1, $nombreGroupes, 0);
+            foreach ($etudiantIds as $index => $etudiantId) {
+                $effectifsEtudiants[($index % $nombreGroupes) + 1]++;
+            }
 
             for ($i = 1; $i <= $nombreGroupes; $i++) {
-
-                $effectifGroupe = $effectifBase + ($i <= $reste ? 1 : 0);
+                $debutIndex = 0;
+                for ($groupeIndex = 1; $groupeIndex < $i; $groupeIndex++) {
+                    $debutIndex += $effectifsEtudiants[$groupeIndex];
+                }
+                $etudiantsDuGroupe = array_slice(
+                    $etudiantIds,
+                    $debutIndex,
+                    $effectifsEtudiants[$i]
+                );
+                $effectifGroupe = count($etudiantsDuGroupe);
 
                 if ($effectifGroupe > $labo->capacite) {
-                    throw new \RuntimeException(
-                        'La capacité du laboratoire serait dépassée.'
-                    );
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'nombre_groupes' => ['La capacité du laboratoire serait dépassée par les étudiants actuellement inscrits.'],
+                    ]);
                 }
 
                 $groupes[] = $promotion->groupes()->create([
                     'nom' => 'G' . $i,
                     'effectif' => $effectifGroupe,
-                    'module_id' => $module->id,
+                    'module_id' => $module?->id,
                 ]);
+                if ($etudiantsDuGroupe !== []) {
+                    $groupe->etudiants()->sync($etudiantsDuGroupe);
+                }
+                $groupes[] = $groupe;
             }
 
             return $groupes;
         });
 
-        return response()->json([
-            'message' => 'Répartition effectuée avec succès.',
-            'nombre_groupes' => count($groupes),
-            'groupes' => $groupes,
-        ], 201);
+        return response()->json($groupes, 201);
     }
 }

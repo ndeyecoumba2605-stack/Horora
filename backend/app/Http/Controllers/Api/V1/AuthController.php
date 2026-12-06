@@ -4,11 +4,12 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Http\JsonResponse;
 use App\Models\User;
-Use Illuminate\Http\Response;
+use App\Support\Api\UserPayload;
+use Illuminate\Http\Response;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -26,14 +27,14 @@ class AuthController extends Controller
         if (!$user || !Hash::check($validated['mot_de_passe'], $user->mot_de_passe)) {
             return response()->json([
                 'message' => 'Invalid credentials',
-                'code' => Response::HTTP_UNAUTHORIZED
+                'code' => 'IDENTIFIANTS_INVALIDES'
                 ], 401);
         }
 
         if (!$user->actif) {
             return response()->json([
                 'message' => 'User account is inactive',
-                'code' => Response::HTTP_FORBIDDEN
+                'code' => 'COMPTE_INACTIF'
                 ], 403);
         }
 
@@ -41,48 +42,20 @@ class AuthController extends Controller
         $token = $user->createToken('api-token')->plainTextToken;
 
         return response()->json([
-            'user' => $this->formatUser($user),
+            'user' => UserPayload::make($user),
             'token' => $token,
         ], 200);
     }
-    private function formatUser($user): array
+
+    public function logout(Request $request): Response
     {
-        $data = [
-            'id' => $user->id,
-            'nom' => $user->nom,
-            'prenom' => $user->prenom,
-            'email' => $user->email,
-            'role' => $user->role,
-            'actif'=> $user->actif,
-        ];
+        $token = $request->user()?->currentAccessToken();
 
-        if (!is_null($user->matricule)) {
-            $data['matricule'] = $user->matricule;
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
         }
 
-        if (!is_null($user->est_chef_departement)) {
-            $data['est_chef_departement'] = (bool) $user->est_chef_departement;
-        }
-
-        if (!is_null($user->promotion_id)) {
-            $data['promotion_id'] =  $user->promotion_id;
-        }
-        if (method_exists($user, 'groupes')) {
-            $data['groupe_ids'] = $user->groupes()->pluck('groupe_id')->values()->all();        
-        }
-
-        return $data;
-    }
-
-
-    public function logout(Request $request): JsonResponse
-    {
-        // Revoke the token that was used to authenticate the current request
-        $request->user()?->currentAccessToken()->delete();
-
-        return response()->json([
-            'message' => 'Logged out successfully',
-        ], 200);
+        return response()->noContent();
     }
 
     public function me(Request $request): JsonResponse
@@ -96,8 +69,6 @@ class AuthController extends Controller
             ], 401);
         }
 
-        return response()->json([
-            'user' => $this->formatUser($user),
-        ], 200);
+        return response()->json(UserPayload::make($user), 200);
     }
 }

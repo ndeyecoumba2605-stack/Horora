@@ -8,6 +8,8 @@ use App\Models\Filiere;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\Salle;
+use App\Models\Promotion;
+use App\Support\Api\ModulePayload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -35,8 +37,7 @@ class FiliereController extends Controller
             'ETUDIANT'
         ]);
 
-        $filieres = Filiere::with('responsable')
-            ->orderBy('nom')
+        $filieres = Filiere::orderBy('nom')
             ->get();
 
         return response()->json($filieres, 200);
@@ -81,11 +82,24 @@ class FiliereController extends Controller
 
         $filiere = Filiere::findOrFail($id);
 
+        if (
+            $request->user()->role === 'RESPONSABLE'
+            && (int) $filiere->responsable_id !== (int) $request->user()->id
+        ) {
+            abort(403, 'Vous ne gérez pas cette filière.');
+        }
+
+        $filters = $request->validate([
+            'promotion_id' => ['required', 'integer', 'exists:promotion,id'],
+        ]);
+        $promotion = Promotion::where('filiere_id', $filiere->id)
+            ->findOrFail($filters['promotion_id']);
+
         $modules = Module::where('filiere_id', $filiere->id)
             ->orderBy('intitule')
             ->get();
 
-        return response()->json($modules, 200);
+        return response()->json(ModulePayload::collection($modules, (int) $promotion->id), 200);
     }
 
     // 4. Ajouter un module à une filière
@@ -149,26 +163,29 @@ class FiliereController extends Controller
         ]);
 
         $filiere->labos()->sync($request->salle_ids);
-
-        // La synchronisation nécessite une table pivot
-        // reliant les filières aux salles autorisées.
-        // Voir la remarque importante ci-dessous.
-
-        return response()->json([
-            'message' => 'La liste des laboratoires a été validée.',
-            'filiere' => $filiere,
-            'salle_ids' => $data['salle_ids'],
-        ], 200);
+        return response()->json($filiere->fresh(), 200);
     }
 
-    public function promotions(int $id)
+    public function promotions(Request $request, int $id): JsonResponse
     {
         $filiere = Filiere::findOrFail($id);
 
-        return response()->json(
-            $filiere->promotions,
-            200
+        $user = $request->user();
+
+        abort_unless(
+            in_array($user->role, ['ADMINISTRATEUR', 'RESPONSABLE', 'ENSEIGNANT', 'ETUDIANT'], true),
+            403,
+            'Accès interdit.'
         );
+
+        if (
+            $user->role === 'RESPONSABLE'
+            && (int) $filiere->responsable_id !== (int) $user->id
+        ) {
+            abort(403, 'Vous ne gérez pas cette filière.');
+        }
+
+        return response()->json($filiere->promotions, 200);
     }
 
     public function ajouterPromotion(Request $request, int $id)

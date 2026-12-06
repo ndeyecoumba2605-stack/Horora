@@ -8,6 +8,18 @@ use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
+    private function payload(Notification $notification): array
+    {
+        return [
+            'id' => (int) $notification->id,
+            'message' => $notification->message,
+            'type' => $notification->type,
+            'canal' => $notification->canal,
+            'date_envoi' => $notification->date_envoi->utc()->toIso8601String(),
+            'lue' => (bool) $notification->lue,
+        ];
+    }
+
     /**
      * Lister les notifications de l'utilisateur connecté
      */
@@ -45,7 +57,10 @@ class NotificationController extends Controller
             ->orderByDesc('date_envoi')
             ->get();
 
-        return response()->json($notifications, 200);
+        return response()->json(
+            $notifications->map(fn (Notification $notification) => $this->payload($notification))->values(),
+            200
+        );
     }
 
     /**
@@ -81,6 +96,6 @@ class NotificationController extends Controller
         $notification->lue = true;
         $notification->save();
 
-        return response()->json($notification, 200);
+        return response()->json($this->payload($notification), 200);
     }
 }

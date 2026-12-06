@@ -18,6 +18,10 @@ class PropositionCreneau extends Model
         'enseignant_id'
     ];
 
+    protected $appends = ['seance_id'];
+
+    protected $hidden = ['occupation_id'];
+
     protected function casts(): array
     {
         return [
@@ -27,6 +31,11 @@ class PropositionCreneau extends Model
             'occupation_id' => 'integer',
             'enseignant_id' => 'integer',
         ];
+    }
+
+    public function getSeanceIdAttribute(): int
+    {
+        return (int) $this->occupation_id;
     }
 
     // Séance concernée par la proposition

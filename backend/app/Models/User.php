@@ -50,9 +50,15 @@ class User extends Authenticatable
         return $this->hasMany(Disponibilite::class, 'enseignant_id');
     }
 
-    public function Occupations(): HasMany
+    public function occupations(): HasMany
     {
         return $this->hasMany(Occupation::class, 'enseignant_id');
+    }
+
+    public function seances(): HasMany
+    {
+        return $this->hasMany(Occupation::class, 'enseignant_id')
+            ->where('type', 'SEANCE');
     }
 
     public function autorisations(): BelongsToMany

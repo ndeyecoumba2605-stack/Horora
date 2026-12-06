@@ -4,6 +4,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\PropositionCreneau;
 use App\Models\Occupation;
+use App\Models\Promotion;
+use App\Support\Api\StudentScheduleConflict;
+use App\Support\Api\TeacherAvailability;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -11,6 +15,46 @@ use App\Http\Controllers\Controller;
 
 class PropositionController extends Controller
 {
+    private function payload(PropositionCreneau $proposition): array
+    {
+        return [
+            'id' => (int) $proposition->id,
+            'debut' => $proposition->debut->utc()->toIso8601String(),
+            'fin' => $proposition->fin->utc()->toIso8601String(),
+            'statut' => $proposition->statut,
+            'delai_reponse' => $proposition->delai_reponse?->utc()->toIso8601String(),
+            'seance_id' => (int) $proposition->occupation_id,
+            'enseignant_id' => (int) $proposition->enseignant_id,
+        ];
+    }
+
+    /**
+     * Lister les propositions visibles par l'utilisateur connecté.
+     * GET /propositions
+     */
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        if (!in_array($user->role, ['RESPONSABLE', 'ENSEIGNANT'], true)) {
+            return response()->json(['message' => 'Accès refusé.'], 403);
+        }
+
+        $query = PropositionCreneau::query();
+        if ($user->role === 'ENSEIGNANT') {
+            $query->where('enseignant_id', $user->id);
+        } else {
+            $query->whereHas('seance.emploiDuTemps.filiere', function ($filiere) use ($user) {
+                $filiere->where('responsable_id', $user->id);
+            });
+        }
+
+        $propositions = $query->orderByDesc('created_at')->get()
+            ->map(fn (PropositionCreneau $proposition) => $this->payload($proposition))
+            ->values();
+
+        return response()->json($propositions, 200);
+    }
+
     /**
      * Proposer un créneau à un enseignant.
      * POST /propositions
@@ -64,6 +108,7 @@ class PropositionController extends Controller
         $enseignant = DB::table('utilisateur')
             ->where('id', $validated['enseignant_id'])
             ->where('role', 'ENSEIGNANT')
+            ->where('actif', true)
             ->exists();
 
         if (!$enseignant) {
@@ -89,7 +134,7 @@ class PropositionController extends Controller
             'enseignant_id' => $validated['enseignant_id']
         ]);
 
-        return response()->json($proposition, 201);
+        return response()->json($this->payload($proposition), 201);
     }
 
 
@@ -136,8 +181,56 @@ class PropositionController extends Controller
                 ], 422);
             }
 
+            $seance = Occupation::whereKey($proposition->occupation_id)
+                ->where('type', 'SEANCE')
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($seance->statut === 'ANNULEE') {
+                return response()->json([
+                    'message' => 'Une proposition ne peut pas être acceptée pour une séance déjà annulée.'
+                ], 422);
+            }
+            $seance->load('groupes');
+            Promotion::whereKey($seance->promotion_id)->lockForUpdate()->firstOrFail();
+            $debut = Carbon::parse($proposition->debut);
+            $fin = Carbon::parse($proposition->fin);
+
+            if (!TeacherAvailability::allows(
+                $seance->enseignant->disponibilites,
+                $debut,
+                $fin,
+                $seance->type_seance,
+                (bool) $seance->en_ligne
+            )) {
+                return response()->json([
+                    'message' => 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.',
+                    'code' => 'CONFLIT',
+                    'conflits' => [[
+                        'type' => 'ENSEIGNANT_INDISPONIBLE',
+                        'message' => 'Aucune disponibilité compatible n’est enregistrée pour ce créneau.',
+                    ]],
+                ], 409);
+            }
+
+            if (StudentScheduleConflict::exists(
+                (int) $seance->promotion_id,
+                $seance->groupes->modelKeys(),
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                (int) $seance->id
+            )) {
+                return response()->json([
+                    'message' => 'Le nouveau créneau entre en conflit avec une autre séance destinée aux mêmes étudiants.',
+                    'code' => 'CONFLIT',
+                    'conflits' => [[
+                        'type' => 'ETUDIANTS',
+                        'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
+                    ]],
+                ], 409);
+            }
+
             // Appliquer le nouveau créneau à la séance
-            $proposition->seance->update([
+            $seance->update([
                 'debut' => $proposition->debut,
                 'fin' => $proposition->fin
             ]);
@@ -146,10 +239,7 @@ class PropositionController extends Controller
                 'statut' => 'ACCEPTE'
             ]);
 
-            return response()->json(
-                $proposition->fresh(),
-                200
-            );
+            return response()->json($this->payload($proposition->fresh()), 200);
         });
     }
 
@@ -173,42 +263,35 @@ class PropositionController extends Controller
             'contre_fin' => ['required', 'date', 'after:contre_debut']
         ]);
 
-        $proposition = PropositionCreneau::findOrFail($id);
+        return DB::transaction(function () use ($user, $id, $validated) {
+            $proposition = PropositionCreneau::lockForUpdate()->findOrFail($id);
 
-        if ($proposition->enseignant_id != $user->id) {
-            return response()->json([
-                'message' => 'Cette proposition ne vous est pas destinée.'
-            ], 403);
-        }
+            if ($proposition->enseignant_id != $user->id) {
+                return response()->json([
+                    'message' => 'Cette proposition ne vous est pas destinée.'
+                ], 403);
+            }
 
-        if ($proposition->statut !== 'PROPOSE') {
-            return response()->json([
-                'message' => 'Cette proposition ne peut plus être refusée.'
-            ], 422);
-        }
+            if ($proposition->statut !== 'PROPOSE') {
+                return response()->json([
+                    'message' => 'Cette proposition ne peut plus être refusée.'
+                ], 422);
+            }
 
-        if (
-            $proposition->delai_reponse &&
-            now()->greaterThan($proposition->delai_reponse)
-        ) {
-            return response()->json([
-                'message' => 'Le délai de réponse est dépassé.'
-            ], 422);
-        }
+            if ($proposition->delai_reponse && now()->greaterThan($proposition->delai_reponse)) {
+                return response()->json([
+                    'message' => 'Le délai de réponse est dépassé.'
+                ], 422);
+            }
 
-        /*
-         * Enregistrer la contre-proposition.
-         */
-        $proposition->update([
-            'debut' => $validated['contre_debut'],
-            'fin' => $validated['contre_fin'],
-            'statut' => 'CONTRE_PROPOSE'
-        ]);
+            $proposition->update([
+                'debut' => $validated['contre_debut'],
+                'fin' => $validated['contre_fin'],
+                'statut' => 'CONTRE_PROPOSE'
+            ]);
 
-        return response()->json(
-            $proposition->fresh(),
-            200
-        );
+            return response()->json($this->payload($proposition->fresh()), 200);
+        });
     }
 
 
@@ -250,8 +333,56 @@ class PropositionController extends Controller
                 ], 422);
             }
 
+            $seance = Occupation::whereKey($proposition->occupation_id)
+                ->where('type', 'SEANCE')
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($seance->statut === 'ANNULEE') {
+                return response()->json([
+                    'message' => 'Une contre-proposition ne peut pas être validée pour une séance déjà annulée.'
+                ], 422);
+            }
+            $seance->load('groupes');
+            Promotion::whereKey($seance->promotion_id)->lockForUpdate()->firstOrFail();
+            $debut = Carbon::parse($proposition->debut);
+            $fin = Carbon::parse($proposition->fin);
+
+            if (!TeacherAvailability::allows(
+                $seance->enseignant->disponibilites,
+                $debut,
+                $fin,
+                $seance->type_seance,
+                (bool) $seance->en_ligne
+            )) {
+                return response()->json([
+                    'message' => 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.',
+                    'code' => 'CONFLIT',
+                    'conflits' => [[
+                        'type' => 'ENSEIGNANT_INDISPONIBLE',
+                        'message' => 'Aucune disponibilité compatible n’est enregistrée pour ce créneau.',
+                    ]],
+                ], 409);
+            }
+
+            if (StudentScheduleConflict::exists(
+                (int) $seance->promotion_id,
+                $seance->groupes->modelKeys(),
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                (int) $seance->id
+            )) {
+                return response()->json([
+                    'message' => 'Le nouveau créneau entre en conflit avec une autre séance destinée aux mêmes étudiants.',
+                    'code' => 'CONFLIT',
+                    'conflits' => [[
+                        'type' => 'ETUDIANTS',
+                        'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
+                    ]],
+                ], 409);
+            }
+
             // Appliquer le créneau proposé par l'enseignant
-            $proposition->seance->update([
+            $seance->update([
                 'debut' => $proposition->debut,
                 'fin' => $proposition->fin
             ]);
@@ -260,10 +391,7 @@ class PropositionController extends Controller
                 'statut' => 'VALIDE'
             ]);
 
-            return response()->json(
-                $proposition->fresh(),
-                200
-            );
+            return response()->json($this->payload($proposition->fresh()), 200);
         });
     }
 }

@@ -88,13 +88,6 @@ class GroupeController extends Controller
             ]);
         });
 
-        return response()->json([
-            'message' => 'Les étudiants du groupe ont été mis à jour avec succès.',
-            'groupe' => $groupe->fresh()->load([
-                'promotion',
-                'module',
-                'etudiants'
-            ])
-        ], 200);
+        return response()->json($groupe->fresh(), 200);
     }
 }

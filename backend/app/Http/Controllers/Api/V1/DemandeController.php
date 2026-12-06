@@ -4,6 +4,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Demande;
 use App\Models\Occupation;
+use App\Models\Promotion;
+use App\Support\Api\StudentScheduleConflict;
+use App\Support\Api\TeacherAvailability;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -11,6 +15,23 @@ use App\Http\Controllers\Controller;
 
 class DemandeController extends Controller
 {
+    private function payload(Demande $demande): array
+    {
+        return [
+            'id' => (int) $demande->id,
+            'type' => $demande->type,
+            'statut' => $demande->statut,
+            'motif' => $demande->motif,
+            'date_demande' => $demande->date_demande?->utc()->toIso8601String(),
+            'nouveau_debut' => $demande->nouveau_debut?->utc()->toIso8601String(),
+            'nouvelle_fin' => $demande->nouvelle_fin?->utc()->toIso8601String(),
+            'justificatif' => $demande->justificatif,
+            'seance_id' => (int) $demande->occupation_id,
+            'enseignant_id' => (int) $demande->enseignant_id,
+            'traite_par_id' => $demande->traite_par_id === null ? null : (int) $demande->traite_par_id,
+        ];
+    }
+
     /**
      * Créer une demande de changement ou d'annulation.
      * POST /demandes
@@ -100,10 +121,7 @@ class DemandeController extends Controller
             'enseignant_id' => $user->id,
         ]);
 
-        return response()->json($demande->load([
-            'enseignant',
-            'seance'
-        ]), 201);
+        return response()->json($this->payload($demande), 201);
     }
 
 
@@ -128,11 +146,7 @@ class DemandeController extends Controller
             ]
         ]);
 
-        $query = Demande::with([
-            'enseignant',
-            'seance.emploiDuTemps.filiere',
-            'traitant'
-        ]);
+        $query = Demande::query();
 
         // L'enseignant consulte uniquement ses propres demandes
         if ($user->role === 'ENSEIGNANT') {
@@ -155,7 +169,7 @@ class DemandeController extends Controller
             ->orderByDesc('date_demande')
             ->get();
 
-        return response()->json($demandes, 200);
+        return response()->json($demandes->map(fn (Demande $demande) => $this->payload($demande))->values(), 200);
     }
 
 
@@ -198,10 +212,57 @@ class DemandeController extends Controller
                 ], 422);
             }
 
-            $seance = $demande->seance;
+            $seance = Occupation::whereKey($demande->occupation_id)
+                ->where('type', 'SEANCE')
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($seance->statut === 'ANNULEE') {
+                return response()->json([
+                    'message' => 'Une demande ne peut pas être traitée sur une séance déjà annulée.'
+                ], 422);
+            }
 
             // Appliquer le changement demandé
             if ($demande->type === 'CHANGEMENT') {
+                $seance->load('groupes');
+                Promotion::whereKey($seance->promotion_id)->lockForUpdate()->firstOrFail();
+                $nouveauDebut = Carbon::parse($demande->nouveau_debut);
+                $nouvelleFin = Carbon::parse($demande->nouvelle_fin);
+                $disponibilites = $seance->enseignant->disponibilites;
+
+                if (!TeacherAvailability::allows(
+                    $disponibilites,
+                    $nouveauDebut,
+                    $nouvelleFin,
+                    $seance->type_seance,
+                    (bool) $seance->en_ligne
+                )) {
+                    return response()->json([
+                        'message' => 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.',
+                        'code' => 'CONFLIT',
+                        'conflits' => [[
+                            'type' => 'ENSEIGNANT_INDISPONIBLE',
+                            'message' => 'Aucune disponibilité compatible n’est enregistrée pour ce créneau.',
+                        ]],
+                    ], 409);
+                }
+
+                if (StudentScheduleConflict::exists(
+                    (int) $seance->promotion_id,
+                    $seance->groupes->modelKeys(),
+                    $nouveauDebut->toIso8601String(),
+                    $nouvelleFin->toIso8601String(),
+                    (int) $seance->id
+                )) {
+                    return response()->json([
+                        'message' => 'Le nouveau créneau entre en conflit avec une autre séance destinée aux mêmes étudiants.',
+                        'code' => 'CONFLIT',
+                        'conflits' => [[
+                            'type' => 'ETUDIANTS',
+                            'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
+                        ]],
+                    ], 409);
+                }
 
                 $seance->update([
                     'debut' => $demande->nouveau_debut,
@@ -223,14 +284,7 @@ class DemandeController extends Controller
                 'traite_par_id' => $user->id
             ]);
 
-            return response()->json(
-                $demande->fresh()->load([
-                    'enseignant',
-                    'seance',
-                    'traitant'
-                ]),
-                200
-            );
+            return response()->json($this->payload($demande->fresh()), 200);
         });
     }
 
@@ -249,38 +303,29 @@ class DemandeController extends Controller
             ], 403);
         }
 
-        $demande = Demande::with([
-            'seance.emploiDuTemps.filiere'
-        ])->findOrFail($id);
+        return DB::transaction(function () use ($user, $id) {
+            $demande = Demande::with('seance.emploiDuTemps.filiere')
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-        // Vérifier que le responsable gère la filière
-        if (
-            $demande->seance->emploiDuTemps->filiere->responsable_id
-            != $user->id
-        ) {
-            return response()->json([
-                'message' => 'Vous ne pouvez pas traiter cette demande.'
-            ], 403);
-        }
+            if ($demande->seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+                return response()->json([
+                    'message' => 'Vous ne pouvez pas traiter cette demande.'
+                ], 403);
+            }
 
-        if ($demande->statut !== 'EN_ATTENTE') {
-            return response()->json([
-                'message' => 'Cette demande a déjà été traitée.'
-            ], 422);
-        }
+            if ($demande->statut !== 'EN_ATTENTE') {
+                return response()->json([
+                    'message' => 'Cette demande a déjà été traitée.'
+                ], 422);
+            }
 
-        $demande->update([
-            'statut' => 'REFUSEE',
-            'traite_par_id' => $user->id
-        ]);
+            $demande->update([
+                'statut' => 'REFUSEE',
+                'traite_par_id' => $user->id,
+            ]);
 
-        return response()->json(
-            $demande->fresh()->load([
-                'enseignant',
-                'seance',
-                'traitant'
-            ]),
-            200
-        );
+            return response()->json($this->payload($demande->fresh()), 200);
+        });
     }
 }

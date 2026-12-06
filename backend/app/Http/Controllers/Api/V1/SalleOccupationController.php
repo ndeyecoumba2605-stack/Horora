@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Salle;
+use App\Support\Api\SeancePayload;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -50,7 +51,7 @@ class SalleOccupationController extends Controller
                     ->where('statut', 'CONFIRMEE')
                     ->where('debut', '<=', $maintenant)
                     ->where('fin', '>', $maintenant)
-                    ->with('module');
+                    ->with(['module', 'enseignant', 'salle', 'groupes']);
             }
         ])->get();
 
@@ -61,14 +62,7 @@ class SalleOccupationController extends Controller
             $seance = null;
 
             if ($occupation) {
-                $seance = [
-                    'id' => $occupation->id,
-                    'title' => $occupation->module->intitule ?? 'Séance',
-                    'start' => $occupation->debut,
-                    'end' => $occupation->fin,
-                    'resourceId' => $salle->id,
-                    'type' => 'SEANCE',
-                ];
+                $seance = SeancePayload::evenement($occupation, (int) $salle->id);
             }
 
             return [

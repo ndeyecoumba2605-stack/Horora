@@ -2,13 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Controller;
 use App\Models\Occupation;
+use App\Models\Promotion;
+use App\Models\Salle;
 use App\Models\SerieSeance;
+use App\Support\Api\StudentScheduleConflict;
+use App\Support\Api\TeacherAvailability;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
-use App\Http\Controllers\Controller;
+use App\Support\Api\SeancePayload;
+use App\Models\Disponibilite;
+use Illuminate\Support\Collection;
 
 class SeanceController extends Controller
 {
@@ -20,7 +28,6 @@ class SeanceController extends Controller
     {
         $user = $request->user();
 
-        // Vérifier le rôle
         if (!in_array($user->role, [
             'ADMINISTRATEUR',
             'RESPONSABLE',
@@ -39,41 +46,92 @@ class SeanceController extends Controller
                 'enseignant',
                 'salle',
                 'emploiDuTemps.filiere',
-                'serie'
+                'serie',
+                'groupes'
             ])
             ->findOrFail($id);
 
-        // Les étudiants et enseignants ne voient que les EDT publiés
+        // Vérifier que l'emploi du temps existe.
+        if (!$seance->emploiDuTemps) {
+            return response()->json([
+                'message' => 'L’emploi du temps associé à cette séance est introuvable.'
+            ], 404);
+        }
+
+        // Les étudiants et enseignants consultent uniquement
+        // les emplois du temps publiés.
         if (in_array($user->role, ['ETUDIANT', 'ENSEIGNANT'])) {
+
             if ($seance->emploiDuTemps->statut !== 'PUBLIE') {
                 return response()->json([
-                    'message' => 'Cette séance n\'est pas encore publiée.'
+                    'message' => 'Cette séance n’est pas encore publiée.'
                 ], 403);
             }
         }
 
-        // Un responsable ne consulte que les séances de ses filières
+        // Un responsable consulte uniquement les séances
+        // des filières dont il est responsable.
         if ($user->role === 'RESPONSABLE') {
-            if ($seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+
+            if (
+                !$seance->emploiDuTemps->filiere ||
+                $seance->emploiDuTemps->filiere->responsable_id != $user->id
+            ) {
                 return response()->json([
                     'message' => 'Vous ne pouvez pas consulter cette séance.'
                 ], 403);
             }
         }
 
-        return response()->json($seance, 200);
+        // Un enseignant consulte uniquement ses propres séances.
+        if ($user->role === 'ENSEIGNANT') {
+
+            if ($seance->enseignant_id != $user->id) {
+                return response()->json([
+                    'message' => 'Cette séance ne vous est pas destinée.'
+                ], 403);
+            }
+        }
+
+        // Un étudiant doit appartenir à la promotion
+        // et à au moins un groupe concerné par la séance.
+        if ($user->role === 'ETUDIANT') {
+
+            if ($seance->promotion_id != $user->promotion_id) {
+                return response()->json([
+                    'message' => 'Cette séance ne concerne pas votre promotion.'
+                ], 403);
+            }
+
+            $groupesEtudiant = $user->groupes()
+                ->pluck('groupe.id');
+
+            $groupesSeance = $seance->groupes
+                ->pluck('id');
+
+            if (
+                $groupesSeance->isNotEmpty()
+                && $groupesEtudiant->intersect($groupesSeance)->isEmpty()
+            ) {
+                return response()->json([
+                    'message' => 'Vous n’appartenez à aucun groupe concerné par cette séance.'
+                ], 403);
+            }
+        }
+
+        return response()->json(SeancePayload::seance($seance), 200);
     }
 
 
     /**
-     * Modifier une séance ou une série à partir d'une date.
+     * Modifier une séance ou les occurrences futures d'une série.
      * PATCH /seances/{id}
      */
     public function modifier(Request $request, int $id)
     {
         $user = $request->user();
 
-        // Seul un responsable peut modifier une séance
+        // Seul un responsable peut modifier une séance.
         if ($user->role !== 'RESPONSABLE') {
             return response()->json([
                 'message' => 'Accès refusé.'
@@ -84,8 +142,17 @@ class SeanceController extends Controller
             ->with('emploiDuTemps.filiere')
             ->findOrFail($id);
 
-        // Vérifier que le responsable gère la filière concernée
-        if ($seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+        // Vérifier que l'emploi du temps existe.
+        if (!$seance->emploiDuTemps || !$seance->emploiDuTemps->filiere) {
+            return response()->json([
+                'message' => 'Impossible de retrouver la filière de cette séance.'
+            ], 404);
+        }
+
+        // Vérifier que le responsable gère cette filière.
+        if (
+            $seance->emploiDuTemps->filiere->responsable_id != $user->id
+        ) {
             return response()->json([
                 'message' => 'Vous ne pouvez pas modifier cette séance.'
             ], 403);
@@ -97,47 +164,44 @@ class SeanceController extends Controller
             ], 422);
         }
 
-        // Validation des données
+        // Valider les données reçues.
         $validated = $request->validate([
             'portee' => [
                 'required',
-                Rule::in(['SEANCE', 'SERIE_A_PARTIR_DE_CETTE_DATE'])
+                Rule::in([
+                    'SEANCE',
+                    'SERIE_A_PARTIR_DE_CETTE_DATE'
+                ])
             ],
-            'debut' => ['sometimes', 'date'],
-            'fin' => ['sometimes', 'date', 'after:debut'],
-            'salle_id' => ['sometimes', 'nullable', 'exists:salle,id'],
+
+            'debut' => [
+                'sometimes',
+                'required',
+                'date'
+            ],
+
+            'fin' => [
+                'sometimes',
+                'required',
+                'date'
+            ],
+
+            'salle_id' => [
+                'sometimes',
+                'integer',
+                'exists:salle,id'
+            ],
+
             'enseignant_id' => [
                 'sometimes',
+                'integer',
                 'exists:utilisateur,id'
             ],
         ]);
 
-        if (
-            isset($validated['debut']) &&
-            isset($validated['fin']) &&
-            Carbon::parse($validated['fin'])->lessThanOrEqualTo(
-                Carbon::parse($validated['debut'])
-            )
-        ) {
-            return response()->json([
-                'message' => 'La date de fin doit être postérieure à la date de début.'
-            ], 422);
-        }
-
-        if (isset($validated['enseignant_id'])) {
-            $enseignantExiste = DB::table('utilisateur')
-                ->where('id', $validated['enseignant_id'])
-                ->where('role', 'ENSEIGNANT')
-                ->exists();
-
-            if (!$enseignantExiste) {
-                return response()->json([
-                    'message' => 'L\'utilisateur sélectionné n\'est pas un enseignant.'
-                ], 422);
-            }
-        }
-
-        $modifications = collect($validated)->except('portee')->all();
+        $modifications = collect($validated)
+            ->except('portee')
+            ->all();
 
         if (empty($modifications)) {
             return response()->json([
@@ -145,85 +209,268 @@ class SeanceController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use (
+        // Calculer les nouvelles dates en tenant compte
+        // des valeurs déjà enregistrées.
+        $nouveauDebut = Carbon::parse(
+            $validated['debut'] ?? $seance->debut
+        );
+
+        $nouvelleFin = Carbon::parse(
+            $validated['fin'] ?? $seance->fin
+        );
+
+        if ($nouvelleFin->lessThanOrEqualTo($nouveauDebut)) {
+            return response()->json([
+                'message' => 'La date de fin doit être postérieure à la date de début.'
+            ], 422);
+        }
+
+        // Vérifier que le nouvel enseignant possède bien
+        // le rôle ENSEIGNANT.
+        if (isset($validated['enseignant_id'])) {
+
+            $enseignantExiste = DB::table('utilisateur')
+                ->where('id', $validated['enseignant_id'])
+                ->where('role', 'ENSEIGNANT')
+                ->where('actif', true)
+                ->exists();
+
+            if (!$enseignantExiste) {
+                return response()->json([
+                    'message' => 'L’utilisateur sélectionné n’est pas un enseignant actif.'
+                ], 422);
+            }
+        }
+
+        if (isset($validated['salle_id'])) {
+            $seance->loadMissing(['promotion', 'groupes', 'module']);
+            if ($seance->en_ligne) {
+                return response()->json([
+                    'message' => 'Une séance en ligne ne peut pas recevoir une salle sans repasser en présentiel.'
+                ], 422);
+            }
+
+            $salle = Salle::where('actif', true)->findOrFail($validated['salle_id']);
+            if ($seance->type_seance === 'TP' && $salle->type !== 'LABO') {
+                return response()->json(['message' => 'Une séance de TP doit se dérouler dans un laboratoire.'], 422);
+            }
+            if (in_array($seance->type_seance, ['CM', 'TD'], true)
+                && !in_array($salle->type, ['SALLE', 'AMPHI'], true)) {
+                return response()->json(['message' => 'Une séance de CM ou TD doit se dérouler dans une salle ou un amphithéâtre.'], 422);
+            }
+            if ($seance->type_seance === 'TP'
+                && !DB::table('acces_labo')
+                    ->where('filiere_id', $seance->emploiDuTemps->filiere_id)
+                    ->where('salle_id', $salle->id)
+                    ->exists()) {
+                return response()->json(['message' => 'Cette filière ne possède pas l’accès à ce laboratoire.'], 422);
+            }
+
+            $effectifCible = $seance->groupes->isNotEmpty()
+                ? (int) $seance->groupes->sum('effectif')
+                : (int) $seance->promotion->effectif;
+            if ($salle->capacite < $effectifCible) {
+                return response()->json([
+                    'message' => 'La capacité de la salle est inférieure à l’effectif concerné.',
+                    'code' => 'CONFLIT',
+                    'conflits' => [[
+                        'type' => 'CAPACITE',
+                        'message' => 'La salle ne peut pas accueillir l’effectif concerné.',
+                    ]],
+                ], 409);
+            }
+        }
+
+        $verifierDisponibilite = isset($validated['debut'])
+            || isset($validated['fin'])
+            || isset($validated['enseignant_id']);
+        $enseignantCibleId = (int) ($validated['enseignant_id'] ?? $seance->enseignant_id);
+        $disponibilitesEnseignant = $verifierDisponibilite
+            ? Disponibilite::where('enseignant_id', $enseignantCibleId)->get()
+            : new Collection();
+
+        $resultatTransaction = DB::transaction(function () use (
             $seance,
             $validated,
-            $modifications
+            $modifications,
+            $nouveauDebut,
+            $nouvelleFin,
+            $disponibilitesEnseignant,
+            $verifierDisponibilite
         ) {
-            // Modification d'une seule séance
-            if ($validated['portee'] === 'SEANCE') {
-                $seance->update($modifications);
-                return;
-            }
+                $seanceVerrouillee = Occupation::whereKey($seance->id)
+                    ->where('type', 'SEANCE')
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                Promotion::whereKey($seanceVerrouillee->promotion_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            // Modification de la série à partir de cette occurrence
-            if (!$seance->serie_id) {
-                abort(422, 'Cette séance ne fait pas partie d\'une série.');
-            }
+                if ($validated['portee'] === 'SEANCE') {
+                    $seanceVerrouillee->load('groupes');
+                    if ($verifierDisponibilite && !TeacherAvailability::allows(
+                        $disponibilitesEnseignant,
+                        $nouveauDebut,
+                        $nouvelleFin,
+                        $seanceVerrouillee->type_seance,
+                        (bool) $seanceVerrouillee->en_ligne
+                    )) {
+                        return response()->json([
+                            'message' => 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.',
+                            'code' => 'CONFLIT',
+                            'conflits' => [[
+                                'type' => 'ENSEIGNANT_INDISPONIBLE',
+                                'message' => 'Aucune disponibilité compatible n’est enregistrée pour ce créneau.',
+                            ]],
+                        ], 409);
+                    }
 
-            $serie = SerieSeance::findOrFail($seance->serie_id);
+                    if (StudentScheduleConflict::exists(
+                        (int) $seanceVerrouillee->promotion_id,
+                        $seanceVerrouillee->groupes->modelKeys(),
+                        $nouveauDebut->toIso8601String(),
+                        $nouvelleFin->toIso8601String(),
+                        (int) $seanceVerrouillee->id
+                    )) {
+                        return response()->json([
+                            'message' => 'Le nouveau créneau entre en conflit avec une autre séance destinée aux mêmes étudiants.',
+                            'code' => 'CONFLIT',
+                            'conflits' => [[
+                                'type' => 'ETUDIANTS',
+                                'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
+                            ]],
+                        ], 409);
+                    }
 
-            // Récupérer toutes les occurrences futures de la série
-            $seancesFutures = Occupation::where('type', 'SEANCE')
-                ->where('serie_id', $serie->id)
-                ->where('debut', '>=', $seance->debut)
-                ->where('statut', '!=', 'ANNULEE')
-                ->orderBy('debut')
-                ->get();
+                    $seanceVerrouillee->update($modifications);
+                    return null;
+                }
 
-            /*
-             * Si les horaires changent, on applique le même décalage
-             * à toutes les occurrences futures.
-             */
-            $nouveauDebut = isset($modifications['debut'])
-                ? Carbon::parse($modifications['debut'])
-                : Carbon::parse($seance->debut);
+                // CAS 2 : modification des occurrences futures.
+                if (!$seance->serie_id) {
 
-            $ancienDebut = Carbon::parse($seance->debut);
+                    throw ValidationException::withMessages([
+                        'portee' => [
+                            'Cette séance ne fait pas partie d’une série.'
+                        ]
+                    ]);
+                }
 
-            $decalage = $ancienDebut->diffInSeconds(
-                $nouveauDebut,
-                false
-            );
+                SerieSeance::findOrFail($seanceVerrouillee->serie_id);
 
-            $nouvelleFin = isset($modifications['fin'])
-                ? Carbon::parse($modifications['fin'])
-                : Carbon::parse($seance->fin);
+                // Récupérer et verrouiller les occurrences futures non annulées.
+                $seancesFutures = Occupation::where('type', 'SEANCE')
+                    ->where('serie_id', $seanceVerrouillee->serie_id)
+                    ->where('debut', '>=', $seanceVerrouillee->debut)
+                    ->where('statut', '!=', 'ANNULEE')
+                    ->orderBy('debut')
+                    ->lockForUpdate()
+                    ->get();
 
-            $ancienneDuree = Carbon::parse($seance->fin)
-                ->diffInSeconds($ancienDebut);
+                if ($seancesFutures->isEmpty()) {
 
-            $nouvelleDuree = $nouvelleFin->diffInSeconds($nouveauDebut);
+                    throw ValidationException::withMessages([
+                        'serie' => [
+                            'Aucune occurrence future à modifier.'
+                        ]
+                    ]);
+                }
 
-            foreach ($seancesFutures as $occurrence) {
-                $debutActuel = Carbon::parse($occurrence->debut);
+                $ancienDebut = Carbon::parse($seanceVerrouillee->debut);
 
-                $debutModifie = $debutActuel->copy()
-                    ->addSeconds($decalage);
+                // Calculer le décalage horaire.
+                $decalage = $ancienDebut->diffInSeconds(
+                    $nouveauDebut,
+                    false
+                );
 
-                $finModifie = $debutModifie->copy()
-                    ->addSeconds($nouvelleDuree);
+                // Calculer la nouvelle durée.
+                $nouvelleDuree = $nouvelleFin->diffInSeconds(
+                    $nouveauDebut
+                );
 
-                $occurrence->update([
-                    'debut' => $debutModifie,
-                    'fin' => $finModifie,
-                    ...collect($modifications)
+                $occurrencesModifiees = [];
+                $idsSerie = $seancesFutures->modelKeys();
+                foreach ($seancesFutures as $occurrence) {
+
+                    $debutActuel = Carbon::parse(
+                        $occurrence->debut
+                    );
+
+                    // Appliquer le même décalage à chaque occurrence.
+                    $debutModifie = $debutActuel->copy()
+                        ->addSeconds($decalage);
+
+                    $finModifie = $debutModifie->copy()
+                        ->addSeconds($nouvelleDuree);
+
+                    $donnees = collect($modifications)
                         ->except(['debut', 'fin'])
-                        ->all()
-                ]);
-            }
+                        ->all();
+
+                    $donnees['debut'] = $debutModifie;
+                    $donnees['fin'] = $finModifie;
+
+                    if ($verifierDisponibilite && !TeacherAvailability::allows(
+                        $disponibilitesEnseignant,
+                        $debutModifie,
+                        $finModifie,
+                        $occurrence->type_seance,
+                        (bool) $occurrence->en_ligne
+                    )) {
+                        return response()->json([
+                            'message' => 'L’enseignant n’est pas disponible pour au moins une occurrence de la série.',
+                            'code' => 'CONFLIT',
+                            'conflits' => [[
+                                'type' => 'ENSEIGNANT_INDISPONIBLE',
+                                'message' => 'Aucune disponibilité compatible n’est enregistrée pour une occurrence.',
+                            ]],
+                        ], 409);
+                    }
+
+                    $occurrence->load('groupes');
+                    if (StudentScheduleConflict::exists(
+                        (int) $occurrence->promotion_id,
+                        $occurrence->groupes->modelKeys(),
+                        $debutModifie->toIso8601String(),
+                        $finModifie->toIso8601String(),
+                        null,
+                        $idsSerie
+                    )) {
+                        return response()->json([
+                            'message' => 'La modification de la série entre en conflit avec une autre séance destinée aux mêmes étudiants.',
+                            'code' => 'CONFLIT',
+                            'conflits' => [[
+                                'type' => 'ETUDIANTS',
+                                'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
+                            ]],
+                        ], 409);
+                    }
+
+                    $occurrencesModifiees[] = [$occurrence, $donnees];
+                }
+
+                foreach ($occurrencesModifiees as [$occurrence, $donnees]) {
+                    $occurrence->update($donnees);
+                }
+
+                return null;
         });
 
-        return response()->json([
-            'message' => 'Séance(s) modifiée(s) avec succès.',
-            'seance' => Occupation::with([
+        if ($resultatTransaction instanceof \Symfony\Component\HttpFoundation\Response) {
+            return $resultatTransaction;
+        }
+
+        $seanceActualisee = Occupation::with([
                 'module',
                 'promotion',
                 'enseignant',
                 'salle',
-                'serie'
-            ])->findOrFail($id)
-        ], 200);
+                'serie',
+                'groupes'
+            ])->findOrFail($id);
+
+        return response()->json(SeancePayload::seance($seanceActualisee), 200);
     }
 
 
@@ -235,7 +482,10 @@ class SeanceController extends Controller
     {
         $user = $request->user();
 
-        if (!in_array($user->role, ['RESPONSABLE', 'ENSEIGNANT'])) {
+        if (!in_array($user->role, [
+            'RESPONSABLE',
+            'ENSEIGNANT'
+        ])) {
             return response()->json([
                 'message' => 'Accès refusé.'
             ], 403);
@@ -251,17 +501,28 @@ class SeanceController extends Controller
             ], 422);
         }
 
-        // Vérifier les droits du responsable
+        if (!$seance->emploiDuTemps) {
+            return response()->json([
+                'message' => 'Emploi du temps introuvable.'
+            ], 404);
+        }
+
+        // Vérifier les droits du responsable.
         if ($user->role === 'RESPONSABLE') {
-            if ($seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+
+            if (
+                !$seance->emploiDuTemps->filiere ||
+                $seance->emploiDuTemps->filiere->responsable_id != $user->id
+            ) {
                 return response()->json([
                     'message' => 'Vous ne pouvez pas modifier cette séance.'
                 ], 403);
             }
         }
 
-        // Un enseignant ne peut modifier que ses propres séances
+        // Un enseignant ne peut modifier que ses propres séances.
         if ($user->role === 'ENSEIGNANT') {
+
             if ($seance->enseignant_id != $user->id) {
                 return response()->json([
                     'message' => 'Vous ne pouvez pas modifier cette séance.'
@@ -269,10 +530,16 @@ class SeanceController extends Controller
             }
         }
 
-        // Les TP ne peuvent pas être organisés en ligne
+        // Les TP ne peuvent pas être organisés en ligne.
         if ($seance->type_seance === 'TP') {
             return response()->json([
                 'message' => 'Une séance de TP ne peut pas être organisée en ligne.'
+            ], 422);
+        }
+
+        if ($seance->en_ligne) {
+            return response()->json([
+                'message' => 'Cette séance est déjà organisée en ligne.'
             ], 422);
         }
 
@@ -281,10 +548,16 @@ class SeanceController extends Controller
             'salle_id' => null
         ]);
 
-        return response()->json([
-            'message' => 'La séance est maintenant en ligne.',
-            'seance' => $seance->fresh()
-        ], 200);
+        $seance->refresh()->load([
+                'module',
+                'promotion',
+                'enseignant',
+                'salle',
+                'serie',
+                'groupes'
+            ]);
+
+        return response()->json(SeancePayload::seance($seance), 200);
     }
 
 
@@ -306,8 +579,16 @@ class SeanceController extends Controller
             ->with('emploiDuTemps.filiere')
             ->findOrFail($id);
 
-        // Vérifier que le responsable gère la filière
-        if ($seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+        if (!$seance->emploiDuTemps || !$seance->emploiDuTemps->filiere) {
+            return response()->json([
+                'message' => 'Impossible de retrouver la filière de cette séance.'
+            ], 404);
+        }
+
+        // Vérifier que le responsable gère la filière.
+        if (
+            $seance->emploiDuTemps->filiere->responsable_id != $user->id
+        ) {
             return response()->json([
                 'message' => 'Vous ne pouvez pas annuler cette séance.'
             ], 403);
@@ -319,14 +600,20 @@ class SeanceController extends Controller
             ], 422);
         }
 
-        // On conserve la séance dans l'historique
+        // On conserve la séance dans l'historique.
         $seance->update([
             'statut' => 'ANNULEE'
         ]);
 
-        return response()->json([
-            'message' => 'La séance a été annulée.',
-            'seance' => $seance->fresh()
-        ], 200);
+        $seance->refresh()->load([
+                'module',
+                'promotion',
+                'enseignant',
+                'salle',
+                'serie',
+                'groupes'
+            ]);
+
+        return response()->json(SeancePayload::seance($seance), 200);
     }
 }

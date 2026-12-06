@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Module;
+use App\Support\Api\ModulePayload;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ModuleController extends Controller
 {
@@ -82,21 +84,53 @@ class ModuleController extends Controller
             ],
         ]);
 
-        // Vérifier si le module possède déjà des séances planifiées.
-        $estPlanifie = DB::table('occupation')
-            ->where('module_id', $module->id)
-            ->where('type', 'SEANCE')
-            ->whereIn('statut', ['EN_ATTENTE', 'CONFIRMEE'])
-            ->exists();
+        [$module, $estPlanifie] = DB::transaction(function () use ($module, $validated) {
+            $module = Module::whereKey($module->id)->lockForUpdate()->firstOrFail();
+            $volumesFinals = [
+                'volume_cm' => $validated['volume_cm'] ?? $module->volume_cm,
+                'volume_td' => $validated['volume_td'] ?? $module->volume_td,
+                'volume_tp' => $validated['volume_tp'] ?? $module->volume_tp,
+            ];
+            if (array_sum($volumesFinals) <= 0) {
+                throw ValidationException::withMessages([
+                    'volume_cm' => ['La somme des volumes horaires doit être supérieure à zéro.'],
+                ]);
+            }
 
-        $module->update($validated);
+            $promotionsPlanifiees = DB::table('occupation')
+                ->where('module_id', $module->id)
+                ->where('type', 'SEANCE')
+                ->whereIn('statut', ['EN_ATTENTE', 'CONFIRMEE'])
+                ->whereNotNull('promotion_id')
+                ->distinct()
+                ->pluck('promotion_id');
 
-        return response()->json([
-            'message' => 'Module modifié avec succès.',
-            'avertissement' => $estPlanifie
-                ? 'Attention : ce module possède déjà des séances planifiées. Vérifiez les emplois du temps concernés.'
-                : null,
-            'module' => $module->fresh()
-        ], 200);
+            foreach ($promotionsPlanifiees as $promotionId) {
+                $heuresPlanifiees = ModulePayload::hoursScheduled($module, (int) $promotionId);
+                foreach (['cm' => 'volume_cm', 'td' => 'volume_td', 'tp' => 'volume_tp'] as $type => $champ) {
+                    if ($heuresPlanifiees[$type] > $volumesFinals[$champ]) {
+                        throw ValidationException::withMessages([
+                            $champ => ["Le volume ne peut pas être inférieur aux heures déjà planifiées pour la promotion {$promotionId}."],
+                        ]);
+                    }
+                }
+            }
+
+            $estPlanifie = DB::table('occupation')
+                ->where('module_id', $module->id)
+                ->where('type', 'SEANCE')
+                ->whereIn('statut', ['EN_ATTENTE', 'CONFIRMEE'])
+                ->exists();
+
+            $module->update($validated);
+
+            return [$module->fresh(), $estPlanifie];
+        });
+
+        $avertissement = $estPlanifie
+            ? 'Attention : ce module possède déjà des séances planifiées. Vérifiez les emplois du temps concernés.'
+            : null;
+
+        return response()->json(ModulePayload::withWarning($module, $avertissement), 200);
     }
 }

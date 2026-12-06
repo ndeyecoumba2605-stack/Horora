@@ -5,11 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+
 class SerieSeance extends Model
 {
     protected $table = 'serie_seances';
 
-    // La table ne possède pas created_at et updated_at
     public $timestamps = false;
 
     protected $fillable = [
@@ -48,6 +48,7 @@ class SerieSeance extends Model
 
     public function occupations(): HasMany
     {
-        return $this->hasMany(Occupation::class, 'serie_id');
+        return $this->hasMany(Occupation::class, 'serie_id')
+            ->where('type', 'SEANCE');
     }
 }
