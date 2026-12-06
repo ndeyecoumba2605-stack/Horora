@@ -327,40 +327,118 @@ CREATE TRIGGER occupation_salle_ck BEFORE INSERT OR UPDATE ON occupation
 -- Contrôle des volumes horaires distincts CM / TD / TP par module et promotion
 CREATE OR REPLACE FUNCTION verifier_volume_horaire_seance() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
+    occupation_id_a_verifier BIGINT;
+    o occupation%ROWTYPE;
     m module%ROWTYPE;
-    heures_deja_programmees NUMERIC;
-    duree_nouvelle NUMERIC;
+    groupe RECORD;
+    heures_programmees NUMERIC;
     plafond INTEGER;
 BEGIN
-    IF NEW.type = 'SEANCE' AND NEW.statut IN ('EN_ATTENTE','CONFIRMEE') THEN
-        SELECT * INTO m FROM module WHERE id = NEW.module_id;
-        duree_nouvelle := EXTRACT(EPOCH FROM (NEW.fin - NEW.debut)) / 3600.0;
-
-        SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (fin - debut)) / 3600.0), 0)
-          INTO heures_deja_programmees
-          FROM occupation
-         WHERE type = 'SEANCE'
-           AND statut IN ('EN_ATTENTE','CONFIRMEE')
-           AND module_id = NEW.module_id
-           AND promotion_id = NEW.promotion_id
-           AND type_seance = NEW.type_seance
-           AND id IS DISTINCT FROM NEW.id;
-
-        plafond := CASE NEW.type_seance
-            WHEN 'CM' THEN m.volume_cm
-            WHEN 'TD' THEN m.volume_td
-            WHEN 'TP' THEN m.volume_tp
-        END;
-
-        IF (heures_deja_programmees + duree_nouvelle) > plafond THEN
-            RAISE EXCEPTION 'Volume horaire % dépassé pour ce module (% h + % h > % h)',
-                NEW.type_seance, heures_deja_programmees, duree_nouvelle, plafond
-                USING ERRCODE = '23514';
+    IF TG_TABLE_NAME = 'occupation' THEN
+        IF TG_OP = 'DELETE' THEN
+            RETURN NULL;
+        END IF;
+        occupation_id_a_verifier := NEW.id;
+    ELSIF TG_TABLE_NAME = 'seance_groupe' THEN
+        IF TG_OP = 'DELETE' THEN
+            occupation_id_a_verifier := OLD.occupation_id;
+        ELSE
+            occupation_id_a_verifier := NEW.occupation_id;
         END IF;
     END IF;
-    RETURN NEW;
+
+    SELECT * INTO o
+      FROM occupation
+     WHERE id = occupation_id_a_verifier;
+
+    IF NOT FOUND OR o.type <> 'SEANCE' OR o.statut NOT IN ('EN_ATTENTE','CONFIRMEE') THEN
+        RETURN NULL;
+    END IF;
+
+    -- Serialise les contrôles du même module pour éviter les dépassements concurrents.
+    SELECT * INTO m FROM module WHERE id = o.module_id FOR UPDATE;
+
+    plafond := CASE o.type_seance
+        WHEN 'CM' THEN m.volume_cm
+        WHEN 'TD' THEN m.volume_td
+        WHEN 'TP' THEN m.volume_tp
+    END;
+
+    IF o.type_seance <> 'TP' THEN
+        SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (x.fin - x.debut)) / 3600.0), 0)
+          INTO heures_programmees
+          FROM occupation x
+         WHERE x.type = 'SEANCE'
+           AND x.statut IN ('EN_ATTENTE','CONFIRMEE')
+           AND x.module_id = o.module_id
+           AND x.promotion_id = o.promotion_id
+           AND x.type_seance = o.type_seance;
+
+        IF heures_programmees > plafond THEN
+            RAISE EXCEPTION 'Volume horaire % dépassé pour ce module (% h > % h)',
+                o.type_seance, heures_programmees, plafond
+                USING ERRCODE = '23514';
+        END IF;
+
+        RETURN NULL;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM groupe WHERE promotion_id = o.promotion_id
+    ) THEN
+        SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (x.fin - x.debut)) / 3600.0), 0)
+          INTO heures_programmees
+          FROM occupation x
+         WHERE x.type = 'SEANCE'
+           AND x.statut IN ('EN_ATTENTE','CONFIRMEE')
+           AND x.module_id = o.module_id
+           AND x.promotion_id = o.promotion_id
+           AND x.type_seance = 'TP';
+
+        IF heures_programmees > plafond THEN
+            RAISE EXCEPTION 'Volume horaire TP dépassé pour ce module (% h > % h)',
+                heures_programmees, plafond
+                USING ERRCODE = '23514';
+        END IF;
+
+        RETURN NULL;
+    END IF;
+
+    FOR groupe IN
+        SELECT id FROM groupe WHERE promotion_id = o.promotion_id
+    LOOP
+        SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (x.fin - x.debut)) / 3600.0), 0)
+          INTO heures_programmees
+          FROM occupation x
+         WHERE x.type = 'SEANCE'
+           AND x.statut IN ('EN_ATTENTE','CONFIRMEE')
+           AND x.module_id = o.module_id
+           AND x.promotion_id = o.promotion_id
+           AND x.type_seance = 'TP'
+           AND (
+               NOT EXISTS (
+                   SELECT 1 FROM seance_groupe sg WHERE sg.occupation_id = x.id
+               )
+               OR EXISTS (
+                   SELECT 1 FROM seance_groupe sg
+                    WHERE sg.occupation_id = x.id
+                      AND sg.groupe_id = groupe.id
+               )
+           );
+
+        IF heures_programmees > plafond THEN
+            RAISE EXCEPTION 'Volume horaire TP dépassé pour le groupe % (% h > % h)',
+                groupe.id, heures_programmees, plafond
+                USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+
+    RETURN NULL;
 END $$;
-CREATE TRIGGER occupation_volume_ck BEFORE INSERT OR UPDATE ON occupation
+DROP TRIGGER IF EXISTS occupation_volume_ck ON occupation;
+CREATE CONSTRAINT TRIGGER occupation_volume_ck
+    AFTER INSERT OR UPDATE ON occupation
+    DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION verifier_volume_horaire_seance();
 
 -- Séance sans ligne ici = séance de PROMOTION ENTIÈRE (CM, TD, ou TP promo entière si capacité labo suffisante) ;
@@ -388,6 +466,10 @@ BEGIN
 END $$;
 CREATE TRIGGER seance_groupe_ck BEFORE INSERT OR UPDATE ON seance_groupe
     FOR EACH ROW EXECUTE FUNCTION verifier_seance_groupe();
+CREATE CONSTRAINT TRIGGER seance_groupe_volume_ck
+    AFTER INSERT OR UPDATE OR DELETE ON seance_groupe
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION verifier_volume_horaire_seance();
 
 -- Séances actives en conflit avec une cible (promotion entière si p_groupes est vide, sinon groupes) sur [p_debut, p_fin[
 CREATE OR REPLACE FUNCTION etudiants_en_conflit(p_promotion BIGINT, p_groupes BIGINT[], p_debut TIMESTAMPTZ, p_fin TIMESTAMPTZ,
