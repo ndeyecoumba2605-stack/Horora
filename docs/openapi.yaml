@@ -125,15 +125,18 @@ paths:
         required: false
         schema:
           type: integer
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
       responses:
         '200':
           description: Succès
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/Page'
         '403':
           description: Droit refusé par la Policy du rôle
           content:
@@ -858,6 +861,12 @@ paths:
       - name: id
         in: path
         required: true
+        schema:
+          type: integer
+      - name: promotion_id
+        in: query
+        required: true
+        description: Promotion pour laquelle calculer les volumes horaires restants.
         schema:
           type: integer
       responses:
@@ -2627,12 +2636,14 @@ components:
       - message
       - code
       - conflits
-    user:
+    User:
       type: object
       properties:
         id:
           type: integer
         nom:
+          type: string
+        prenom:
           type: string
         email:
           type: string
@@ -2656,16 +2667,35 @@ components:
           type: array
           items:
             type: integer
+        autorisations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Autorisation'
       required:
       - id
       - nom
       - email
       - role
       - actif
-    userCreation:
+    Autorisation:
+      type: object
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        libelle:
+          type: string
+      required:
+      - id
+      - code
+      - libelle
+    UserCreation:
       type: object
       properties:
         nom:
+          type: string
+        prenom:
           type: string
         email:
           type: string
@@ -2708,7 +2738,7 @@ components:
       type: object
       properties:
         user:
-          $ref: '#/components/schemas/user'
+          $ref: '#/components/schemas/User'
         token:
           type: string
       required:
@@ -2781,6 +2811,8 @@ components:
           type: integer
         nom:
           type: string
+        prenom:
+          type: string
       required:
       - id
       - nom
@@ -2837,6 +2869,8 @@ components:
           type: integer
         heures_restantes:
           $ref: '#/components/schemas/HeuresRestantes'
+        avertissement:
+          type: string
       required:
       - id
       - intitule
@@ -2959,6 +2993,10 @@ components:
           format: date
         filiere_id:
           type: integer
+        seances:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seance'
       required:
       - id
       - semestre
@@ -3011,8 +3049,10 @@ components:
           type: integer
         salle_id:
           type: integer
+          nullable: true
         serie_id:
           type: integer
+          nullable: true
         groupe_ids:
           type: array
           items:
@@ -3052,6 +3092,7 @@ components:
           - TP
         salle_id:
           type: integer
+          nullable: true
         en_ligne:
           type: boolean
         debut:
@@ -3104,6 +3145,7 @@ components:
           type: integer
         groupe_id:
           type: integer
+          nullable: true
         type_seance:
           type: string
           enum:
@@ -3112,6 +3154,7 @@ components:
           - TP
         salle_id:
           type: integer
+          nullable: true
         en_ligne:
           type: boolean
         jour_semaine:
@@ -3144,7 +3187,8 @@ components:
         nombre_seances:
           type: integer
         heures_planifiees:
-          type: integer
+          type: number
+          format: float
         seances:
           type: array
           items:
@@ -3461,6 +3505,10 @@ components:
     Page:
       type: object
       properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
         page:
           type: integer
         par_page:
@@ -3468,6 +3516,7 @@ components:
         total:
           type: integer
       required:
+      - data
       - page
       - par_page
       - total
@@ -3525,6 +3574,7 @@ components:
       - nom
     Repartition:
       type: object
+      description: module_id est requis uniquement lorsque groupes_tp_fixes est faux pour cette promotion.
       properties:
         module_id:
           type: integer
@@ -3533,17 +3583,17 @@ components:
         nombre_groupes:
           type: integer
       required:
-      - module_id
       - labo_id
     HeuresRestantes:
       type: object
+      description: Heures restantes pour la promotion demandée; TP correspond au solde minimal des groupes concernés.
       properties:
         cm:
-          type: integer
+          type: number
         td:
-          type: integer
+          type: number
         tp:
-          type: integer
+          type: number
       required:
       - cm
       - td
