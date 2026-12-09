@@ -7,16 +7,16 @@ const USER_KEY = 'horora_user';
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem(USER_KEY);
+    const saved = sessionStorage.getItem(USER_KEY);
     return saved ? JSON.parse(saved) : null;
   });
   const [loading, setLoading] = useState(true);
 
   const clearSession = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(USER_KEY);
     setToken(null);
     setUser(null);
   }, []);
@@ -25,7 +25,7 @@ export function AuthProvider({ children }) {
     let active = true;
 
     async function fetchMe() {
-      const savedToken = localStorage.getItem(TOKEN_KEY);
+      const savedToken = sessionStorage.getItem(TOKEN_KEY);
       if (!savedToken) {
         if (active) setLoading(false);
         return;
@@ -51,7 +51,7 @@ export function AuthProvider({ children }) {
         const currentUser = data.user || data.data || data;
 
         if (active && currentUser) {
-          localStorage.setItem(USER_KEY, JSON.stringify(currentUser));
+          sessionStorage.setItem(USER_KEY, JSON.stringify(currentUser));
           setUser(currentUser);
           setToken(savedToken);
         }
@@ -95,12 +95,12 @@ export function AuthProvider({ children }) {
     const receivedUser = data.user || data.data;
 
     if (receivedToken) {
-      localStorage.setItem(TOKEN_KEY, receivedToken);
+      sessionStorage.setItem(TOKEN_KEY, receivedToken);
       setToken(receivedToken);
     }
 
     if (receivedUser) {
-      localStorage.setItem(USER_KEY, JSON.stringify(receivedUser));
+      sessionStorage.setItem(USER_KEY, JSON.stringify(receivedUser));
       setUser(receivedUser);
     }
 
@@ -108,7 +108,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async () => {
-    const currentToken = token || localStorage.getItem(TOKEN_KEY);
+    const currentToken = token || sessionStorage.getItem(TOKEN_KEY);
 
     if (currentToken) {
       try {
