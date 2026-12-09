@@ -8,16 +8,16 @@ import { EmptyState, ErrorState, Loader } from '../../components/ui/States';
 import WeekGrid from '../../components/ui/WeekGrid';
 import WeekNav from '../../components/ui/WeekNav';
 import NouvelleSeanceModal from './NouvelleSeanceModal';
-import { CRENEAUX, JOURS, formatDate, formatPlage, startOfWeek, toISODate } from '../../utils/dates';
+import { CRENEAUX, JOURS, formatDate, formatPlage, startOfWeek } from '../../utils/dates';
+import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 
 const nomComplet = (u) => (u ? [u.prenom, u.nom].filter(Boolean).join(' ') : '—');
 
-// Couleur de fond d'une case selon la disponibilité de l'enseignant affiché.
+// Couleur de fond d'une case selon la disponibilité de l'enseignant affiché (à cette date précise).
 function fondDisponibilite(dispos, jourIdx, cr, date) {
-  const jour = toISODate(date);
-  const indispo = dispos.find((d) => d.nature === 'INDISPONIBLE' && d.date_debut <= jour && d.date_fin >= jour);
+  const indispo = indispoPourDate(dispos, date);
   if (indispo) return { bg: '#FEF2F2', label: `Indispo${indispo.motif ? ` : ${indispo.motif}` : ''}`, statut: 'INDISPONIBLE' };
-  const d = dispos.find((x) => x.nature === 'DISPONIBLE' && Number(x.jour_semaine) === jourIdx + 1 && String(x.heure_debut).slice(0, 5) === cr.debut);
+  const d = dispoPourCreneau(dispos, date, cr);
   if (!d) return { bg: '#fff', label: null, statut: null };
   if (d.modalite === 'EN_LIGNE') return { bg: '#F0F9FF', label: 'Dispo En ligne', statut: 'EN_LIGNE' };
   return { bg: '#F0FDF4', label: 'Dispo Présentiel', statut: d.modalite };

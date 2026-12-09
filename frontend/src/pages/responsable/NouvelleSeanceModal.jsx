@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api, { apiErrorMessage, asList } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
-import { JOURS, atTime, dayIndex, formatDate, toISODate } from '../../utils/dates';
+import { JOURS, atTime, dayIndex, formatDate } from '../../utils/dates';
+import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 
 const TYPES = [
   { key: 'CM', label: 'CM — Promo complète', vol: 'volume_cm', rest: 'cm' },
@@ -87,10 +88,9 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
       const restant = Number(module.heures_restantes?.[type.rest] ?? module[type.vol]);
       if (restant < duree) list.push({ niveau: 'error', texte: `Volume horaire ${type.key} atteint pour ${module.intitule} (${restant} h restantes, séance de ${duree} h).` });
     }
-    const jour = toISODate(date);
-    const indispo = dispoEns.find((d) => d.nature === 'INDISPONIBLE' && d.date_debut <= jour && d.date_fin >= jour);
+    const indispo = indispoPourDate(dispoEns, date);
     if (indispo) list.push({ niveau: 'error', texte: `Indisponibilité déclarée par l’enseignant${indispo.motif ? ` : « ${indispo.motif} »` : ''}.` });
-    const d = dispoEns.find((x) => x.nature === 'DISPONIBLE' && Number(x.jour_semaine) === dayIndex(date) + 1 && String(x.heure_debut).slice(0, 5) === creneau.debut);
+    const d = dispoPourCreneau(dispoEns, date, creneau);
     if (!indispo && !d) list.push({ niveau: 'warning', texte: 'Créneau hors disponibilité déclarée par l’enseignant.' });
     if (d && d.modalite !== 'LES_DEUX' && d.modalite !== form.modalite) {
       list.push({ niveau: 'warning', texte: `Attention modalité : l’enseignant s’est déclaré disponible « ${d.modalite === 'EN_LIGNE' ? 'En ligne uniquement' : 'Présentiel uniquement'} » sur ce créneau.` });
