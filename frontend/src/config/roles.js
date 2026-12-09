@@ -31,6 +31,7 @@ export const ROLE_CONFIG = {
       { to: '/enseignant/emploi-du-temps', label: 'Mon emploi du temps', icon: 'calendar' },
       { to: '/enseignant/disponibilites', label: 'Mes disponibilités', icon: 'clock' },
       { to: '/enseignant/demandes', label: 'Mes demandes', icon: 'inbox' },
+      { to: '/enseignant/propositions', label: 'Propositions', icon: 'clock' },
       { to: '/enseignant/modules', label: 'Mes modules (CM/TD/TP)', icon: 'book' },
     ],
   },
@@ -40,11 +41,13 @@ export const ROLE_CONFIG = {
     menu: [
       { to: '/responsable', label: 'Tableau de bord', icon: 'home', end: true },
       { to: '/responsable/emploi-du-temps', label: 'Emploi du temps', icon: 'calendar' },
+      { to: '/responsable/groupes', label: 'Groupes TP', icon: 'users' },
+      { to: '/responsable/propositions', label: 'Propositions', icon: 'clock' },
+      { to: '/responsable/demandes', label: 'Demandes à traiter', icon: 'inbox', badgeKey: 'demandes' },
       { to: '/responsable/reconduire', label: 'Reconduire un EDT', icon: 'refresh' },
       { to: '/responsable/modules', label: 'Modules (CM / TD / TP)', icon: 'book' },
       { to: '/responsable/disponibilites', label: 'Disponibilités', icon: 'users' },
       { to: '/responsable/salles', label: 'Salles', icon: 'door' },
-      { to: '/responsable/demandes', label: 'Demandes à traiter', icon: 'inbox', badgeKey: 'demandes' },
     ],
   },
   SCOLARITE: {
@@ -70,7 +73,7 @@ export const ROLE_CONFIG = {
 };
 
 // Rôles autorisés par l'API sur GET /notifications (NotificationController).
-export const NOTIFICATION_ROLES = ['ADMINISTRATEUR', 'RESPONSABLE', 'ENSEIGNANT', 'ETUDIANT'];
+export const NOTIFICATION_ROLES = ['ADMINISTRATEUR', 'RESPONSABLE', 'ENSEIGNANT', 'ETUDIANT', 'SCOLARITE'];
 
 export function roleConfig(role) {
   return ROLE_CONFIG[role] || null;

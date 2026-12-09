@@ -8,6 +8,7 @@ import AppLayout from './layouts/AppLayout';
 import LoginPage from './pages/auth/LoginPage';
 
 import NotificationsPage from './pages/common/NotificationsPage';
+import PropositionsPage from './pages/common/PropositionsPage';
 import ProfilPage from './pages/common/ProfilPage';
 import NotFoundPage from './pages/common/NotFoundPage';
 import AccessDeniedPage from './pages/common/AccessDeniedPage';
@@ -27,6 +28,7 @@ import ResponsableEmploiDuTemps from './pages/responsable/ResponsableEmploiDuTem
 import ResponsableModules from './pages/responsable/ResponsableModules';
 import ResponsableDisponibilites from './pages/responsable/ResponsableDisponibilites';
 import ResponsableDemandes from './pages/responsable/ResponsableDemandes';
+import ResponsableGroupes from './pages/responsable/ResponsableGroupes';
 import ResponsableReconduire from './pages/responsable/ResponsableReconduire';
 import SallesLibresPage from './pages/shared/SallesLibresPage';
 
@@ -73,6 +75,7 @@ export default function App() {
                 <Route path="emploi-du-temps" element={<EnseignantEmploiDuTemps />} />
                 <Route path="disponibilites" element={<EnseignantDisponibilites />} />
                 <Route path="demandes" element={<EnseignantDemandes />} />
+                <Route path="propositions" element={<PropositionsPage />} />
                 <Route path="modules" element={<EnseignantModules />} />
               </Route>
 
@@ -85,6 +88,8 @@ export default function App() {
                 <Route path="disponibilites" element={<ResponsableDisponibilites />} />
                 <Route path="salles" element={<SallesLibresPage />} />
                 <Route path="demandes" element={<ResponsableDemandes />} />
+                <Route path="groupes" element={<ResponsableGroupes />} />
+                <Route path="propositions" element={<PropositionsPage />} />
               </Route>
 
               {/* ESPACE SCOLARITÉ — rôle SCOLARITE uniquement */}

@@ -88,7 +88,7 @@ export default function ResponsableEmploiDuTemps() {
   );
 
   const groupes = useApi(
-    () => (promotionId ? api.get(`/promotions/${promotionId}/groupes`).then((r) => asList(r.data)).catch(() => []) : Promise.resolve([])),
+    () => (promotionId ? api.get(`/promotions/${promotionId}/groupes`).then((r) => asList(r.data)) : Promise.resolve([])),
     [promotionId],
   );
 
@@ -231,6 +231,7 @@ export default function ResponsableEmploiDuTemps() {
 
       {publie && <div className="alert alert-info">Cet emploi du temps est publié : il est en lecture seule. Les changements passent par les demandes des enseignants.</div>}
 
+      {groupes.error && <ErrorState error={groupes.error} onRetry={groupes.reload} />}
       {edt.loading && <Loader />}
       {edt.error && <ErrorState error={edt.error} onRetry={edt.reload} />}
       {e && (
@@ -265,7 +266,7 @@ export default function ResponsableEmploiDuTemps() {
         />
       )}
 
-      {nouvelle && e && (
+      {nouvelle && e && !groupes.error && (
         <NouvelleSeanceModal
           edt={e}
           promotion={promotion}

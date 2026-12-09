@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api, { apiErrorMessage, asList } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
-import { JOURS, atTime, dayIndex, formatDate } from '../../utils/dates';
+import { JOURS, atTime, dayIndex, formatDate, toISODate } from '../../utils/dates';
 import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 
 const TYPES = [
@@ -30,6 +30,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
   const [dispoEns, setDispoEns] = useState(dispos);
   const [erreurs, setErreurs] = useState([]);
   const [envoi, setEnvoi] = useState(false);
+  const [serieHebdomadaire, setSerieHebdomadaire] = useState(false);
 
   const module = modules.find((m) => String(m.id) === form.module_id);
   const type = TYPES.find((t) => t.key === form.type_seance);
@@ -101,7 +102,12 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
   }, [module, type, duree, dispoEns, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupes.length]);
 
   function toggleGroupe(id) {
-    setForm((f) => ({ ...f, groupe_ids: f.groupe_ids.includes(id) ? f.groupe_ids.filter((g) => g !== id) : [...f.groupe_ids, id] }));
+    setForm((f) => ({
+      ...f,
+      groupe_ids: f.groupe_ids.includes(id)
+        ? f.groupe_ids.filter((g) => g !== id)
+        : serieHebdomadaire ? [id] : [...f.groupe_ids, id],
+    }));
   }
 
   async function soumettre(e) {
@@ -118,10 +124,32 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
       debut: debut.toISOString(),
       fin: fin.toISOString(),
     };
-    if (form.type_seance === 'TP' && form.groupe_ids.length) body.groupe_ids = form.groupe_ids;
     try {
-      await api.post(`/emplois-du-temps/${edt.id}/seances`, body);
-      toast('Séance planifiée', `${module?.intitule} • ${JOURS[dayIndex(date)]} ${creneau.label}`, 'success');
+      if (serieHebdomadaire) {
+        const heureFin = fin.toTimeString().slice(0, 5);
+        const serieBody = {
+          module_id: body.module_id,
+          enseignant_id: body.enseignant_id,
+          promotion_id: body.promotion_id,
+          type_seance: body.type_seance,
+          en_ligne: body.en_ligne,
+          salle_id: body.salle_id,
+          jour_semaine: dayIndex(date) + 1,
+          heure_debut: creneau.debut,
+          heure_fin: heureFin,
+          date_debut: toISODate(date),
+        };
+        if (form.type_seance === 'TP' && form.groupe_ids.length) serieBody.groupe_id = form.groupe_ids[0];
+        await api.post(`/emplois-du-temps/${edt.id}/series`, serieBody);
+      } else {
+        if (form.type_seance === 'TP' && form.groupe_ids.length) body.groupe_ids = form.groupe_ids;
+        await api.post(`/emplois-du-temps/${edt.id}/seances`, body);
+      }
+      toast(
+        serieHebdomadaire ? 'Série planifiée' : 'Séance planifiée',
+        `${module?.intitule} • ${JOURS[dayIndex(date)]} ${creneau.label}`,
+        'success',
+      );
       onCreated();
     } catch (err) {
       const conflits = err?.response?.data?.conflits;
@@ -166,6 +194,18 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           </div>
         </div>
 
+        <label className="row" style={{ justifyContent: 'flex-start' }}>
+          <input
+            type="checkbox"
+            checked={serieHebdomadaire}
+            onChange={(e) => {
+              setSerieHebdomadaire(e.target.checked);
+              if (e.target.checked) setForm((current) => ({ ...current, groupe_ids: current.groupe_ids.slice(0, 1) }));
+            }}
+          />
+          <span>Créer une série hebdomadaire jusqu’à épuisement du volume horaire</span>
+        </label>
+
         {!enLigne && (
           <div>
             <label className="label">Salle libre {form.type_seance === 'TP' ? '(laboratoires)' : `(≥ ${promotion?.effectif || 0} places)`}</label>
@@ -178,7 +218,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
 
         {form.type_seance === 'TP' && groupes.length > 0 && (
           <div>
-            <label className="label">Groupes concernés</label>
+            <label className="label">{serieHebdomadaire ? 'Groupe concerné par la série' : 'Groupes concernés'}</label>
             <div className="row">
               {groupes.map((g) => (
                 <label key={g.id} className={`btn btn-sm ${form.groupe_ids.includes(g.id) ? 'btn-soft' : 'btn-outline'}`}>
@@ -187,6 +227,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
                 </label>
               ))}
             </div>
+            {serieHebdomadaire && <p className="page-sub">Une série de TP cible un seul groupe.</p>}
           </div>
         )}
 
