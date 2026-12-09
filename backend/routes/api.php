@@ -67,6 +67,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('emplois-du-temps', [EmploiDuTempsController::class, 'index']);
     Route::post('emplois-du-temps', [EmploiDuTempsController::class, 'store']);
     Route::get('emplois-du-temps/{id}', [EmploiDuTempsController::class, 'show']);
+    Route::delete('emplois-du-temps/{id}', [EmploiDuTempsController::class, 'destroy']);
     Route::post('emplois-du-temps/{id}/publier', [EmploiDuTempsController::class, 'publier']);
     Route::post('emplois-du-temps/{id}/seances', [EmploiDuTempsController::class, 'ajouterSeance']);
     Route::post('emplois-du-temps/{id}/series', [EmploiDuTempsController::class, 'ajouterSerie']);

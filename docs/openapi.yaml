@@ -1325,6 +1325,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Erreur'
+    delete:
+      tags:
+      - Emplois du temps
+      summary: Supprimer un emploi du temps en brouillon
+      description: 'Supprime les séances associées. Les séries ne sont supprimées que si aucune séance ne les référence encore.'
+      x-roles:
+      - RESPONSABLE (ses filières)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: Emploi du temps supprimé
+        '403':
+          description: Droit refusé ou filière non gérée par le responsable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Emploi du temps introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: La suppression est interdite car l'emploi du temps n'est pas en brouillon
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
   /emplois-du-temps/{id}/publier:
     post:
       tags:

@@ -29,6 +29,8 @@ export default function ResponsableEmploiDuTemps() {
   const toast = useToast();
   const { user } = useAuth();
   const [creationOpen, setCreationOpen] = useState(false);
+  const [suppressionOpen, setSuppressionOpen] = useState(false);
+  const [deletedEdtId, setDeletedEdtId] = useState(null);
   const [params, setParams] = useSearchParams();
   const [weekStart, setWeekStart] = useState(startOfWeek());
   const [promotionId, setPromotionId] = useState('');
@@ -52,7 +54,14 @@ export default function ResponsableEmploiDuTemps() {
     };
   });
 
-  const edtId = params.get('edt') || (base.data?.edts[0] ? String(base.data.edts[0].id) : '');
+  const premierEdtDisponible = base.data?.edts.find((x) => String(x.id) !== String(deletedEdtId));
+  const edtId = params.get('edt') || (premierEdtDisponible ? String(premierEdtDisponible.id) : '');
+
+  useEffect(() => {
+    if (deletedEdtId && base.data?.edts && !base.data.edts.some((x) => String(x.id) === String(deletedEdtId))) {
+      setDeletedEdtId(null);
+    }
+  }, [base.data, deletedEdtId]);
 
   const edt = useApi(() => (edtId ? api.get(`/emplois-du-temps/${edtId}`).then((r) => r.data) : Promise.resolve(null)), [edtId]);
 
@@ -159,6 +168,20 @@ export default function ResponsableEmploiDuTemps() {
     }
   }
 
+  async function supprimerBrouillon() {
+    try {
+      await api.delete(`/emplois-du-temps/${e.id}`);
+      const prochain = base.data.edts.find((x) => String(x.id) !== String(e.id));
+      setDeletedEdtId(String(e.id));
+      setSuppressionOpen(false);
+      setParams(prochain ? { edt: String(prochain.id) } : {});
+      base.reload();
+      toast('Brouillon supprimé', 'L’emploi du temps et ses séances ont été supprimés.', 'success');
+    } catch (err) {
+      toast('Suppression impossible', apiErrorMessage(err), 'error');
+    }
+  }
+
   async function actionSeance(s, action) {
     try {
       await api.post(`/seances/${s.id}/${action}`);
@@ -204,6 +227,11 @@ export default function ResponsableEmploiDuTemps() {
           </select>
           <button type="button" className="btn btn-outline" onClick={() => setCreationOpen(true)}>+ Nouvel emploi du temps</button>
           {e && <Link to={`/responsable/reconduire?edt=${e.id}`} className="btn btn-soft">Reconduire</Link>}
+          {e?.statut === 'BROUILLON' && (
+            <button type="button" className="btn btn-danger-soft" onClick={() => setSuppressionOpen(true)}>
+              Supprimer le brouillon
+            </button>
+          )}
           <button type="button" className="btn btn-success" disabled={!e || publie} onClick={publier}>
             {publie ? 'Publié' : `Publier (v${e?.version ?? 1})`}
           </button>
@@ -286,6 +314,22 @@ export default function ResponsableEmploiDuTemps() {
       )}
 
       {creationModal}
+
+      <Modal
+        open={suppressionOpen && e?.statut === 'BROUILLON'}
+        onClose={() => setSuppressionOpen(false)}
+        title="Supprimer le brouillon ?"
+        subtitle="Cette action supprimera également les séances, demandes et propositions associées. Les séries encore utilisées par d’autres séances seront conservées."
+      >
+        <div className="form-actions" style={{ marginTop: 16 }}>
+          <button type="button" className="btn btn-outline" onClick={() => setSuppressionOpen(false)}>
+            Annuler
+          </button>
+          <button type="button" className="btn btn-danger-soft" onClick={supprimerBrouillon}>
+            Supprimer le brouillon
+          </button>
+        </div>
+      </Modal>
 
       <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title="Détail de la séance">
         {detail && (() => {

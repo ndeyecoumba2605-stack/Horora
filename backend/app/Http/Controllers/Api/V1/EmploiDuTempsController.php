@@ -138,6 +138,49 @@ class EmploiDuTempsController extends Controller
 
         return response()->json($payload);
     }
+    public function destroy(Request $request, int $id)
+    {
+        $user = $request->user();
+        if ($user->role !== 'RESPONSABLE') {
+            return response()->json(['message' => 'Seul un responsable peut supprimer un emploi du temps.'], 403);
+        }
+
+        return DB::transaction(function () use ($user, $id) {
+            $emploi = EmploiDuTemps::with('filiere')
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            if ($emploi->filiere->responsable_id != $user->id) {
+                return response()->json(['message' => 'Vous ne gérez pas cette filière.'], 403);
+            }
+
+            if ($emploi->statut !== 'BROUILLON') {
+                return response()->json(['message' => 'Seul un emploi du temps en brouillon peut être supprimé.'], 422);
+            }
+
+            $serieIds = DB::table('occupation')
+                ->where('edt_id', $emploi->id)
+                ->where('type', 'SEANCE')
+                ->whereNotNull('serie_id')
+                ->distinct()
+                ->pluck('serie_id');
+
+            $emploi->delete();
+
+            if ($serieIds->isNotEmpty()) {
+                DB::table('serie_seances')
+                    ->whereIn('id', $serieIds)
+                    ->whereNotExists(function ($query) {
+                        $query->selectRaw('1')
+                            ->from('occupation')
+                            ->whereColumn('occupation.serie_id', 'serie_seances.id');
+                    })
+                    ->delete();
+            }
+
+            return response()->noContent();
+        });
+    }
     public function publier(Request $request, int $id)
     {
         $user = $request->user();
