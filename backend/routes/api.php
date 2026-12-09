@@ -59,6 +59,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('periodes-calendrier', [PeriodeCalendrierController::class, 'store']);
     Route::delete('periodes-calendrier/{id}', [PeriodeCalendrierController::class, 'destroy']);
 
+    Route::get('enseignants', [EnseignantController::class, 'index']);
     Route::get('enseignants/{id}/disponibilites', [EnseignantController::class, 'disponibilites']);
     Route::post('enseignants/{id}/disponibilites', [EnseignantController::class, 'ajouterDisponibilite']);
     Route::delete('disponibilites/{disponibilite}', [DisponibiliteController::class, 'destroy']);

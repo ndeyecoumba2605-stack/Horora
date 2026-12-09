@@ -1,0 +1,273 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import api, { apiErrorMessage, asList } from '../../services/api';
+import { useApi } from '../../hooks/useApi';
+import { useToast } from '../../components/ui/Toast';
+import Modal from '../../components/ui/Modal';
+import { EmptyState, ErrorState, Loader } from '../../components/ui/States';
+import WeekGrid from '../../components/ui/WeekGrid';
+import WeekNav from '../../components/ui/WeekNav';
+import NouvelleSeanceModal from './NouvelleSeanceModal';
+import { CRENEAUX, JOURS, formatDate, formatPlage, startOfWeek, toISODate } from '../../utils/dates';
+
+const nomComplet = (u) => (u ? [u.prenom, u.nom].filter(Boolean).join(' ') : '—');
+
+// Couleur de fond d'une case selon la disponibilité de l'enseignant affiché.
+function fondDisponibilite(dispos, jourIdx, cr, date) {
+  const jour = toISODate(date);
+  const indispo = dispos.find((d) => d.nature === 'INDISPONIBLE' && d.date_debut <= jour && d.date_fin >= jour);
+  if (indispo) return { bg: '#FEF2F2', label: `Indispo${indispo.motif ? ` : ${indispo.motif}` : ''}`, statut: 'INDISPONIBLE' };
+  const d = dispos.find((x) => x.nature === 'DISPONIBLE' && Number(x.jour_semaine) === jourIdx + 1 && String(x.heure_debut).slice(0, 5) === cr.debut);
+  if (!d) return { bg: '#fff', label: null, statut: null };
+  if (d.modalite === 'EN_LIGNE') return { bg: '#F0F9FF', label: 'Dispo En ligne', statut: 'EN_LIGNE' };
+  return { bg: '#F0FDF4', label: 'Dispo Présentiel', statut: d.modalite };
+}
+
+export default function ResponsableEmploiDuTemps() {
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const [weekStart, setWeekStart] = useState(startOfWeek());
+  const [promotionId, setPromotionId] = useState('');
+  const [ensFiltre, setEnsFiltre] = useState('');
+  const [nouvelle, setNouvelle] = useState(null); // { date, creneau }
+  const [detail, setDetail] = useState(null);
+
+  // Données de base : mes emplois du temps, salles, enseignants.
+  const base = useApi(async () => {
+    const [edts, salles, enseignants, filieres] = await Promise.all([
+      api.get('/emplois-du-temps'),
+      api.get('/salles'),
+      api.get('/enseignants'),
+      api.get('/filieres'),
+    ]);
+    return {
+      edts: asList(edts.data),
+      salles: asList(salles.data),
+      enseignants: asList(enseignants.data),
+      filieres: asList(filieres.data),
+    };
+  });
+
+  const edtId = params.get('edt') || (base.data?.edts[0] ? String(base.data.edts[0].id) : '');
+
+  const edt = useApi(() => (edtId ? api.get(`/emplois-du-temps/${edtId}`).then((r) => r.data) : Promise.resolve(null)), [edtId]);
+
+  const promotions = useApi(
+    () => (edt.data ? api.get(`/filieres/${edt.data.filiere_id}/promotions`).then((r) => asList(r.data)) : Promise.resolve([])),
+    [edt.data?.filiere_id],
+  );
+
+  useEffect(() => {
+    const list = promotions.data || [];
+    if (list.length && !list.some((p) => String(p.id) === promotionId)) setPromotionId(String(list[0].id));
+  }, [promotions.data, promotionId]);
+
+  // Au chargement d'un EDT, on se place sur la semaine de sa prochaine séance.
+  useEffect(() => {
+    const seances = edt.data?.seances || [];
+    if (!seances.length) return;
+    const now = Date.now();
+    const prochaine = [...seances].sort((a, b) => new Date(a.debut) - new Date(b.debut)).find((s) => new Date(s.debut).getTime() >= now) || seances[0];
+    setWeekStart(startOfWeek(new Date(prochaine.debut)));
+  }, [edt.data?.id]);
+
+  const modules = useApi(
+    () =>
+      edt.data && promotionId
+        ? api.get(`/filieres/${edt.data.filiere_id}/modules`, { params: { promotion_id: promotionId } }).then((r) => asList(r.data))
+        : Promise.resolve([]),
+    [edt.data?.filiere_id, promotionId, edt.data?.seances?.length],
+  );
+
+  const groupes = useApi(
+    () => (promotionId ? api.get(`/promotions/${promotionId}/groupes`).then((r) => asList(r.data)).catch(() => []) : Promise.resolve([])),
+    [promotionId],
+  );
+
+  useEffect(() => {
+    if (!ensFiltre && base.data?.enseignants.length) setEnsFiltre(String(base.data.enseignants[0].id));
+  }, [base.data, ensFiltre]);
+
+  const dispos = useApi(
+    () => (ensFiltre ? api.get(`/enseignants/${ensFiltre}/disponibilites`).then((r) => asList(r.data)) : Promise.resolve([])),
+    [ensFiltre],
+  );
+
+  const index = useMemo(() => {
+    const byId = (list) => Object.fromEntries((list || []).map((x) => [Number(x.id), x]));
+    return {
+      modules: byId(modules.data),
+      salles: byId(base.data?.salles),
+      enseignants: byId(base.data?.enseignants),
+      groupes: byId(groupes.data),
+    };
+  }, [modules.data, base.data, groupes.data]);
+
+  if (base.loading) return <Loader />;
+  if (base.error) return <ErrorState error={base.error} onRetry={base.reload} />;
+  if (!base.data.edts.length) {
+    return <EmptyState title="Aucun emploi du temps" message="Créez un emploi du temps depuis le tableau de bord pour commencer." />;
+  }
+
+  const e = edt.data;
+  const publie = e?.statut === 'PUBLIE';
+  const filiere = base.data.filieres.find((f) => Number(f.id) === Number(e?.filiere_id));
+  const promotion = (promotions.data || []).find((p) => String(p.id) === promotionId);
+  const seances = (e?.seances || []).filter((s) => String(s.promotion_id) === promotionId);
+  const disposList = dispos.data || [];
+
+  async function publier() {
+    try {
+      await api.post(`/emplois-du-temps/${e.id}/publier`);
+      toast('Publié avec succès', `${filiere?.nom || 'Emploi du temps'} publié. Les étudiants et enseignants sont notifiés.`, 'success');
+      edt.reload();
+      base.reload();
+    } catch (err) {
+      toast('Publication impossible', apiErrorMessage(err), 'error');
+    }
+  }
+
+  async function actionSeance(s, action) {
+    try {
+      await api.post(`/seances/${s.id}/${action}`);
+      toast(action === 'en-ligne' ? 'Séance passée en ligne' : 'Séance annulée', action === 'en-ligne' ? 'La salle a été libérée.' : 'Le volume horaire a été libéré.', 'primary');
+      setDetail(null);
+      edt.reload();
+    } catch (err) {
+      toast('Action impossible', apiErrorMessage(err), 'error');
+    }
+  }
+
+  const libelleSeance = (s) => {
+    const mod = index.modules[Number(s.module_id)];
+    const cible = s.groupe_ids?.length ? s.groupe_ids.map((id) => index.groupes[Number(id)]?.nom || `Groupe ${id}`).join(', ') : `Promo complète${promotion ? ` (${promotion.effectif} ét.)` : ''}`;
+    const lieu = s.en_ligne ? 'En ligne (sans salle)' : index.salles[Number(s.salle_id)] ? `Salle ${index.salles[Number(s.salle_id)].numero}` : 'Salle —';
+    return { mod, cible, lieu, ens: index.enseignants[Number(s.enseignant_id)] };
+  };
+
+  return (
+    <>
+      <div className="card row-between">
+        <div>
+          <div className="row">
+            <h1 style={{ fontSize: 19 }}>Constructeur d’emploi du temps — {filiere?.nom || '…'}</h1>
+            {e && <span className={`badge ${publie ? 'badge-success' : 'badge-warning'}`}>{e.statut} • v{e.version}</span>}
+          </div>
+          <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
+            Fond de grille : <span style={{ color: '#166534', fontWeight: 600 }}>Vert = Dispo Présentiel</span> •{' '}
+            <span style={{ color: '#0B7DB0', fontWeight: 600 }}>Bleu clair = Dispo En ligne (sans salle)</span> •{' '}
+            <span style={{ color: '#9E5240', fontWeight: 600 }}>Terracotta = Indispo</span>.
+          </p>
+        </div>
+        <div className="row">
+          <select className="select select-auto" value={edtId} onChange={(ev) => setParams({ edt: ev.target.value })}>
+            {base.data.edts.map((x) => {
+              const f = base.data.filieres.find((fi) => Number(fi.id) === Number(x.filiere_id));
+              return <option key={x.id} value={x.id}>{f?.code || f?.nom || 'Filière'} — {x.semestre} ({x.statut})</option>;
+            })}
+          </select>
+          <select className="select select-auto" value={promotionId} onChange={(ev) => setPromotionId(ev.target.value)}>
+            {(promotions.data || []).map((p) => <option key={p.id} value={p.id}>{p.nom} ({p.effectif} ét.)</option>)}
+          </select>
+          <button type="button" className="btn btn-success" disabled={!e || publie} onClick={publier}>
+            {publie ? 'Publié' : `Publier (v${e?.version ?? 1})`}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid-2">
+        <div className="card row-between" style={{ padding: 14 }}>
+          <span style={{ fontSize: 12, fontWeight: 600 }}>Disponibilités affichées :</span>
+          <select className="select" style={{ maxWidth: 240 }} value={ensFiltre} onChange={(ev) => setEnsFiltre(ev.target.value)}>
+            {base.data.enseignants.map((u) => <option key={u.id} value={u.id}>{nomComplet(u)}</option>)}
+          </select>
+        </div>
+        <div className="card row-between" style={{ padding: 14 }}>
+          <WeekNav weekStart={weekStart} onChange={setWeekStart} />
+        </div>
+      </div>
+
+      {publie && <div className="alert alert-info">Cet emploi du temps est publié : il est en lecture seule. Les changements passent par les demandes des enseignants.</div>}
+
+      {edt.loading && <Loader />}
+      {edt.error && <ErrorState error={edt.error} onRetry={edt.reload} />}
+      {e && (
+        <WeekGrid
+          weekStart={weekStart}
+          items={seances}
+          getStart={(s) => s.debut}
+          cellStyle={(di, ci) => ({ background: fondDisponibilite(disposList, di, CRENEAUX[ci], new Date(weekStart.getTime() + di * 86400000)).bg })}
+          renderItem={(s) => {
+            const { mod, cible, lieu, ens } = libelleSeance(s);
+            return (
+              <div className={`ev-solid ${s.en_ligne ? 'online' : ''}`} style={s.statut === 'ANNULEE' ? { opacity: 0.5, textDecoration: 'line-through' } : undefined} onClick={() => setDetail(s)}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, opacity: 0.95 }}>
+                  <span>{s.type_seance}</span>
+                  <span>{s.en_ligne ? 'EN LIGNE' : 'PRÉSENTIEL'}</span>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: 11.5, marginTop: 2 }}>{mod?.intitule || `Module ${s.module_id}`}</div>
+                <div style={{ fontSize: 10.5, opacity: 0.92, marginTop: 2 }}>{cible}</div>
+                <div style={{ fontSize: 10.5, opacity: 0.92, marginTop: 2 }}>{nomComplet(ens)} • <strong>{lieu}</strong></div>
+              </div>
+            );
+          }}
+          renderEmpty={(di, ci, date, hasItems) => {
+            if (publie) return hasItems ? null : <span style={{ color: '#cbd5e1' }}>—</span>;
+            const f = fondDisponibilite(disposList, di, CRENEAUX[ci], date);
+            return (
+              <button type="button" className={`slot-add ${hasItems ? 'compact' : ''}`} onClick={() => setNouvelle({ date, creneau: CRENEAUX[ci] })}>
+                {f.statut === 'INDISPONIBLE' ? f.label : f.label ? `+ Planifier (${f.label})` : '+ Planifier'}
+              </button>
+            );
+          }}
+        />
+      )}
+
+      {nouvelle && e && (
+        <NouvelleSeanceModal
+          edt={e}
+          promotion={promotion}
+          date={nouvelle.date}
+          creneau={nouvelle.creneau}
+          modules={modules.data || []}
+          enseignants={base.data.enseignants}
+          groupes={groupes.data || []}
+          enseignantParDefaut={ensFiltre}
+          dispos={disposList}
+          onClose={() => setNouvelle(null)}
+          onCreated={() => {
+            setNouvelle(null);
+            edt.reload();
+          }}
+        />
+      )}
+
+      <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title="Détail de la séance">
+        {detail && (() => {
+          const { mod, cible, lieu, ens } = libelleSeance(detail);
+          return (
+            <div className="stack" style={{ marginTop: 12 }}>
+              <div className="row">
+                <span className="badge badge-primary">{detail.type_seance}</span>
+                <span className={`badge ${detail.en_ligne ? 'badge-success' : 'badge-neutral'}`}>{detail.en_ligne ? 'En ligne' : 'Présentiel'}</span>
+                <span className="badge badge-neutral">{detail.statut}</span>
+              </div>
+              <p style={{ fontWeight: 700 }}>{mod?.intitule || `Module ${detail.module_id}`}</p>
+              <p className="page-sub">{JOURS[(new Date(detail.debut).getDay() + 6) % 7]} {formatDate(detail.debut)} • {formatPlage(detail.debut, detail.fin)}</p>
+              <p style={{ fontSize: 13 }}>{cible} • {nomComplet(ens)} • <strong>{lieu}</strong></p>
+              <div className="form-actions" style={{ marginTop: 8 }}>
+                <button type="button" className="btn btn-outline" onClick={() => setDetail(null)}>Fermer</button>
+                {detail.statut !== 'ANNULEE' && !detail.en_ligne && detail.type_seance !== 'TP' && (
+                  <button type="button" className="btn btn-soft" onClick={() => actionSeance(detail, 'en-ligne')}>Passer en ligne</button>
+                )}
+                {detail.statut !== 'ANNULEE' && (
+                  <button type="button" className="btn btn-accent" onClick={() => actionSeance(detail, 'annuler')}>Annuler la séance</button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+    </>
+  );
+}

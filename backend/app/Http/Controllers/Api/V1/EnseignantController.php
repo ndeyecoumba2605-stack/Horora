@@ -13,6 +13,29 @@ use App\Models\Disponibilite;
 class EnseignantController extends Controller
 {
     /**
+     * GET /enseignants
+     *
+     * Liste des enseignants actifs (pour le constructeur d'emploi du temps
+     * du responsable et pour l'administration).
+     */
+    public function index(Request $request): JsonResponse
+    {
+        abort_unless(
+            in_array($request->user()->role, ['ADMINISTRATEUR', 'RESPONSABLE'], true),
+            403,
+            'Accès interdit.'
+        );
+
+        $enseignants = User::where('role', 'ENSEIGNANT')
+            ->where('actif', true)
+            ->orderBy('nom')
+            ->orderBy('prenom')
+            ->get(['id', 'nom', 'prenom', 'email']);
+
+        return response()->json($enseignants, 200);
+    }
+
+    /**
      * GET /enseignants/{id}/disponibilites
      *
      * Consulter les disponibilités d'un enseignant.
@@ -107,6 +130,14 @@ class EnseignantController extends Controller
                 'nullable',
                 'date',
                 'after_or_equal:date_debut',
+                Rule::requiredIf($request->nature === 'INDISPONIBLE')
+            ],
+
+            // Motif obligatoire pour une indisponibilité (sinon il n'était pas enregistré)
+            'motif' => [
+                'nullable',
+                'string',
+                'max:255',
                 Rule::requiredIf($request->nature === 'INDISPONIBLE')
             ]
         ]);
