@@ -4,7 +4,7 @@ import api, { apiErrorMessage, asList } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../components/ui/Toast';
-import Modal from '../../components/ui/Modal';
+import NouvelEdtModal from './NouvelEdtModal';
 import { ErrorState, Loader, StatCard } from '../../components/ui/States';
 import { formatDate } from '../../utils/dates';
 
@@ -12,7 +12,6 @@ export default function ResponsableDashboard() {
   const { user } = useAuth();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ semestre: '', filiere_id: '' });
 
   const { data, loading, error, reload } = useApi(async () => {
     const [edts, filieres, demandes] = await Promise.all([
@@ -36,18 +35,6 @@ export default function ResponsableDashboard() {
     }
   }
 
-  async function creer(e) {
-    e.preventDefault();
-    try {
-      await api.post('/emplois-du-temps', { semestre: form.semestre, filiere_id: Number(form.filiere_id) });
-      toast('Emploi du temps créé', 'Brouillon prêt à être construit.', 'success');
-      setOpen(false);
-      reload();
-    } catch (err) {
-      toast('Erreur', apiErrorMessage(err), 'error');
-    }
-  }
-
   return (
     <>
       <div className="row-between">
@@ -60,10 +47,7 @@ export default function ResponsableDashboard() {
           <button
             type="button"
             className="btn btn-outline"
-            onClick={() => {
-              setForm({ semestre: '', filiere_id: data?.filieres[0]?.id || '' });
-              setOpen(true);
-            }}
+            onClick={() => setOpen(true)}
             disabled={!data?.filieres.length}
           >
             + Nouvel emploi du temps
@@ -105,24 +89,15 @@ export default function ResponsableDashboard() {
         </>
       )}
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Nouvel emploi du temps" subtitle="Il est créé en brouillon (version 1).">
-        <form className="form" onSubmit={creer}>
-          <div>
-            <label className="label">Filière</label>
-            <select className="select" required value={form.filiere_id} onChange={(e) => setForm({ ...form, filiere_id: e.target.value })}>
-              {(data?.filieres || []).map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label">Semestre</label>
-            <input className="input" required maxLength={20} placeholder="Ex. : S5 2026-2027" value={form.semestre} onChange={(e) => setForm({ ...form, semestre: e.target.value })} />
-          </div>
-          <div className="form-actions">
-            <button type="button" className="btn btn-outline" onClick={() => setOpen(false)}>Annuler</button>
-            <button type="submit" className="btn btn-primary">Créer</button>
-          </div>
-        </form>
-      </Modal>
+      <NouvelEdtModal
+        open={open}
+        filieres={data?.filieres || []}
+        onClose={() => setOpen(false)}
+        onCreated={() => {
+          setOpen(false);
+          reload();
+        }}
+      />
     </>
   );
 }

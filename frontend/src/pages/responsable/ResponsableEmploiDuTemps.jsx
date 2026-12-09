@@ -8,6 +8,8 @@ import { EmptyState, ErrorState, Loader } from '../../components/ui/States';
 import WeekGrid from '../../components/ui/WeekGrid';
 import WeekNav from '../../components/ui/WeekNav';
 import NouvelleSeanceModal from './NouvelleSeanceModal';
+import NouvelEdtModal from './NouvelEdtModal';
+import { useAuth } from '../../context/AuthContext';
 import { CRENEAUX, JOURS, formatDate, formatPlage, startOfWeek } from '../../utils/dates';
 import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 
@@ -25,6 +27,8 @@ function fondDisponibilite(dispos, jourIdx, cr, date) {
 
 export default function ResponsableEmploiDuTemps() {
   const toast = useToast();
+  const { user } = useAuth();
+  const [creationOpen, setCreationOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const [weekStart, setWeekStart] = useState(startOfWeek());
   const [promotionId, setPromotionId] = useState('');
@@ -103,10 +107,33 @@ export default function ResponsableEmploiDuTemps() {
     };
   }, [modules.data, base.data, groupes.data]);
 
+  const mesFilieres = (base.data?.filieres || []).filter((f) => Number(f.responsable_id) === Number(user.id));
+  const creationModal = (
+    <NouvelEdtModal
+      open={creationOpen}
+      filieres={mesFilieres}
+      onClose={() => setCreationOpen(false)}
+      onCreated={(nouvel) => {
+        setCreationOpen(false);
+        base.reload();
+        if (nouvel?.id) setParams({ edt: String(nouvel.id) });
+      }}
+    />
+  );
+
   if (base.loading) return <Loader />;
   if (base.error) return <ErrorState error={base.error} onRetry={base.reload} />;
   if (!base.data.edts.length) {
-    return <EmptyState title="Aucun emploi du temps" message="Créez un emploi du temps depuis le tableau de bord pour commencer." />;
+    return (
+      <>
+        <EmptyState
+          title="Aucun emploi du temps"
+          message="Créez un premier emploi du temps (brouillon) pour commencer à planifier."
+          action={<button type="button" className="btn btn-primary" onClick={() => setCreationOpen(true)}>+ Nouvel emploi du temps</button>}
+        />
+        {creationModal}
+      </>
+    );
   }
 
   const e = edt.data;
@@ -169,6 +196,7 @@ export default function ResponsableEmploiDuTemps() {
           <select className="select select-auto" value={promotionId} onChange={(ev) => setPromotionId(ev.target.value)}>
             {(promotions.data || []).map((p) => <option key={p.id} value={p.id}>{p.nom} ({p.effectif} ét.)</option>)}
           </select>
+          <button type="button" className="btn btn-outline" onClick={() => setCreationOpen(true)}>+ Nouvel emploi du temps</button>
           <button type="button" className="btn btn-success" disabled={!e || publie} onClick={publier}>
             {publie ? 'Publié' : `Publier (v${e?.version ?? 1})`}
           </button>
@@ -241,6 +269,8 @@ export default function ResponsableEmploiDuTemps() {
           }}
         />
       )}
+
+      {creationModal}
 
       <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title="Détail de la séance">
         {detail && (() => {
