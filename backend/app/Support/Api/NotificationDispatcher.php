@@ -70,4 +70,33 @@ final class NotificationDispatcher
 
         return $recipients->map(fn ($id) => (int) $id)->unique()->values();
     }
+
+    public static function teacherRecipients(Occupation $session): Collection
+    {
+        return collect([$session->enseignant_id])
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+    }
+
+    public static function responsableRecipients(Occupation $session): Collection
+    {
+        $session->loadMissing('emploiDuTemps.filiere');
+
+        return collect([$session->emploiDuTemps?->filiere?->responsable_id])
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+    }
+
+    public static function finalSessionRecipients(Occupation $session, iterable $excludeUserIds = []): Collection
+    {
+        $excluded = collect($excludeUserIds)->map(fn ($id) => (int) $id);
+
+        return self::sessionRecipients($session)
+            ->reject(fn (int $id) => $excluded->contains($id))
+            ->values();
+    }
 }

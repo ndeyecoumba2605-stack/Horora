@@ -87,6 +87,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('propositions/{id}/accepter', [PropositionController::class, 'accepter']);
     Route::post('propositions/{id}/refuser', [PropositionController::class, 'refuser']);
     Route::post('propositions/{id}/valider', [PropositionController::class, 'valider']);
+    Route::post('propositions/{id}/refuser-contre-proposition', [PropositionController::class, 'refuserContreProposition']);
 
     Route::get('calendrier/enseignants/{id}', [CalendrierController::class, 'enseignant']);
     Route::get('calendrier/salles', [CalendrierController::class, 'salles']);

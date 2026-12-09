@@ -136,7 +136,7 @@ class PropositionController extends Controller
             ]);
 
             NotificationDispatcher::send(
-                [$proposition->enseignant_id],
+                NotificationDispatcher::teacherRecipients($seance),
                 'Un nouveau créneau vous a été proposé pour une séance.',
                 'PROPOSITION'
             );
@@ -250,10 +250,9 @@ class PropositionController extends Controller
             ]);
 
             NotificationDispatcher::send(
-                NotificationDispatcher::sessionRecipients($seance),
-                'Le créneau proposé a été accepté et le planning concerné a été mis à jour.',
-                'CHANGEMENT',
-                [$user->id]
+                NotificationDispatcher::responsableRecipients($seance),
+                'L’enseignant a accepté le créneau proposé.',
+                'PROPOSITION'
             );
 
             return response()->json($this->payload($proposition->fresh()), 200);
@@ -310,7 +309,7 @@ class PropositionController extends Controller
             ]);
 
             NotificationDispatcher::send(
-                [$proposition->seance->emploiDuTemps->filiere->responsable_id],
+                NotificationDispatcher::responsableRecipients($proposition->seance),
                 'L’enseignant a proposé un autre créneau en réponse à votre proposition.',
                 'PROPOSITION'
             );
@@ -417,10 +416,57 @@ class PropositionController extends Controller
             ]);
 
             NotificationDispatcher::send(
-                NotificationDispatcher::sessionRecipients($seance),
+                NotificationDispatcher::finalSessionRecipients(
+                    $seance,
+                    [$user->id, $seance->enseignant_id]
+                ),
                 'La contre-proposition a été validée et le planning concerné a été mis à jour.',
                 'CHANGEMENT',
-                [$user->id]
+            );
+
+            return response()->json($this->payload($proposition->fresh()), 200);
+        });
+    }
+
+    /**
+     * Refuser une contre-proposition.
+     * POST /propositions/{id}/refuser-contre-proposition
+     */
+    public function refuserContreProposition(Request $request, int $id)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'RESPONSABLE') {
+            return response()->json([
+                'message' => 'Accès refusé.'
+            ], 403);
+        }
+
+        return DB::transaction(function () use ($user, $id) {
+            $proposition = PropositionCreneau::with('seance.emploiDuTemps.filiere')
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            if ($proposition->seance->emploiDuTemps->filiere->responsable_id != $user->id) {
+                return response()->json([
+                    'message' => 'Vous ne gérez pas cette filière.'
+                ], 403);
+            }
+
+            if ($proposition->statut !== 'CONTRE_PROPOSE') {
+                return response()->json([
+                    'message' => 'Aucune contre-proposition à refuser.'
+                ], 422);
+            }
+
+            $proposition->update([
+                'statut' => 'REFUSE'
+            ]);
+
+            NotificationDispatcher::send(
+                NotificationDispatcher::teacherRecipients($proposition->seance),
+                'Votre contre-proposition a été refusée par le responsable de filière.',
+                'PROPOSITION'
             );
 
             return response()->json($this->payload($proposition->fresh()), 200);

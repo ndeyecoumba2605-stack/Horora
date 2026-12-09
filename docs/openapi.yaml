@@ -1954,6 +1954,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErreurConflit'
+  /propositions/{id}/refuser-contre-proposition:
+    post:
+      tags:
+      - Propositions
+      summary: Refuser une contre-proposition
+      description: 'Le responsable de la filière refuse le créneau proposé par l’enseignant; seul cet enseignant est notifié.'
+      x-roles:
+      - RESPONSABLE (ses filières)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Contre-proposition refusée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposition'
+        '403':
+          description: Droit refusé ou filière non gérée par le responsable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Ressource introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: La proposition n’est pas une contre-proposition en attente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
   /calendrier/enseignants/{id}:
     get:
       tags:

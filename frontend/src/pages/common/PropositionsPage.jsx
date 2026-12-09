@@ -91,11 +91,16 @@ export default function PropositionsPage() {
         });
         setCounter(null);
         toast('Contre-proposition envoyée', 'Le responsable de filière a été notifié.', 'success');
+      } else if (action === 'refuser-contre-proposition') {
+        await api.post(`/propositions/${proposition.id}/refuser-contre-proposition`);
+        toast('Contre-proposition refusée', 'L’enseignant concerné a été notifié.', 'success');
       } else {
         await api.post(`/propositions/${proposition.id}/${action}`);
         toast(
           action === 'accepter' ? 'Créneau accepté' : 'Contre-proposition validée',
-          'Les personnes concernées par le planning ont été notifiées.',
+          action === 'accepter'
+            ? 'Le responsable de filière a été notifié.'
+            : 'Les étudiants et autres destinataires concernés ont été notifiés.',
           'success',
         );
       }
@@ -115,7 +120,7 @@ export default function PropositionsPage() {
       <PageHeader
         title="Propositions de créneaux"
         subtitle={isResponsable
-          ? 'Proposez un créneau à un enseignant et validez ses contre-propositions.'
+          ? 'Proposez un créneau à un enseignant et validez ou refusez ses contre-propositions.'
           : 'Consultez les créneaux proposés et répondez au responsable de filière.'}
       />
       {loading && <Loader />}
@@ -157,12 +162,13 @@ export default function PropositionsPage() {
             const seance = seances[proposition.seance_id];
             const enAttente = proposition.statut === 'PROPOSE';
             const contrePropose = proposition.statut === 'CONTRE_PROPOSE';
+            const refusee = proposition.statut === 'REFUSE';
             return (
               <article className="card row-between" key={proposition.id}>
                 <div>
                   <div className="row">
                     <strong>{seance ? `${seance.type_seance} • module ${seance.module_id}` : `Séance ${proposition.seance_id}`}</strong>
-                    <span className={`badge ${enAttente || contrePropose ? 'badge-warning' : 'badge-success'}`}>{proposition.statut}</span>
+                    <span className={`badge ${refusee ? 'badge-neutral' : enAttente || contrePropose ? 'badge-warning' : 'badge-success'}`}>{proposition.statut}</span>
                   </div>
                   <p className="page-sub">
                     {seance ? `Séance initiale : ${formatDateHeure(seance.debut)} (${formatPlage(seance.debut, seance.fin)}) • ` : ''}
@@ -177,7 +183,10 @@ export default function PropositionsPage() {
                     </>
                   )}
                   {isResponsable && contrePropose && (
-                    <button type="button" className="btn btn-success" disabled={busyId === proposition.id} onClick={() => agir(proposition, 'valider')}>Valider le créneau</button>
+                    <>
+                      <button type="button" className="btn btn-success" disabled={busyId === proposition.id} onClick={() => agir(proposition, 'valider')}>Valider le créneau</button>
+                      <button type="button" className="btn btn-danger-soft" disabled={busyId === proposition.id} onClick={() => agir(proposition, 'refuser-contre-proposition')}>Refuser</button>
+                    </>
                   )}
                 </div>
               </article>
