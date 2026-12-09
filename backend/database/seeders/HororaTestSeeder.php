@@ -52,15 +52,6 @@ class HororaTestSeeder extends Seeder
                 'est_chef_departement' => true,
             ]);
 
-            $scolarite = $this->user('scolarite@horora.test', [
-                'nom' => 'Scolarite',
-                'prenom' => 'Service test',
-                'role' => 'SCOLARITE',
-                'matricule' => null,
-                'promotion_id' => null,
-                'est_chef_departement' => false,
-            ]);
-
             $enseignants = [
                 $this->user('enseignant1@horora.test', [
                     'nom' => 'Ndiaye',
@@ -282,7 +273,7 @@ class HororaTestSeeder extends Seeder
                 ]
             );
 
-            foreach ([$responsable, $scolarite, ...$enseignants, ...$etudiants] as $utilisateur) {
+            foreach ([$responsable, ...$enseignants, ...$etudiants] as $utilisateur) {
                 Notification::firstOrCreate(
                     [
                         'utilisateur_id' => $utilisateur->id,
