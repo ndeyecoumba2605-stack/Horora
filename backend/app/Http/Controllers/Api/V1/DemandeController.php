@@ -7,6 +7,7 @@ use App\Models\Occupation;
 use App\Models\Promotion;
 use App\Support\Api\StudentScheduleConflict;
 use App\Support\Api\TeacherAvailability;
+use App\Support\Api\NotificationDispatcher;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +84,8 @@ class DemandeController extends Controller
         ]);
 
         // Vérifier que la séance existe et appartient à l'enseignant
-        $seance = Occupation::where('id', $validated['seance_id'])
+        $seance = Occupation::with('emploiDuTemps.filiere')
+            ->where('id', $validated['seance_id'])
             ->where('type', 'SEANCE')
             ->where('enseignant_id', $user->id)
             ->first();
@@ -108,18 +110,27 @@ class DemandeController extends Controller
             ], 422);
         }
 
-        // Créer la demande
-        $demande = Demande::create([
-            'type' => $validated['type'],
-            'motif' => $validated['motif'],
-            'statut' => 'EN_ATTENTE',
-            'date_demande' => now(),
-            'nouveau_debut' => $validated['nouveau_debut'] ?? null,
-            'nouvelle_fin' => $validated['nouvelle_fin'] ?? null,
-            'justificatif' => $validated['justificatif'] ?? null,
-            'occupation_id' => $seance->id,
-            'enseignant_id' => $user->id,
-        ]);
+        $demande = DB::transaction(function () use ($validated, $seance, $user) {
+            $demande = Demande::create([
+                'type' => $validated['type'],
+                'motif' => $validated['motif'],
+                'statut' => 'EN_ATTENTE',
+                'date_demande' => now(),
+                'nouveau_debut' => $validated['nouveau_debut'] ?? null,
+                'nouvelle_fin' => $validated['nouvelle_fin'] ?? null,
+                'justificatif' => $validated['justificatif'] ?? null,
+                'occupation_id' => $seance->id,
+                'enseignant_id' => $user->id,
+            ]);
+
+            NotificationDispatcher::send(
+                [$seance->emploiDuTemps?->filiere?->responsable_id],
+                'Une nouvelle demande concernant une séance nécessite votre réponse.',
+                'DEMANDE'
+            );
+
+            return $demande;
+        });
 
         return response()->json($this->payload($demande), 201);
     }
@@ -284,6 +295,15 @@ class DemandeController extends Controller
                 'traite_par_id' => $user->id
             ]);
 
+            NotificationDispatcher::send(
+                NotificationDispatcher::sessionRecipients($seance),
+                $demande->type === 'ANNULATION'
+                    ? 'Votre demande d’annulation a été acceptée.'
+                    : 'Votre demande de changement de créneau a été acceptée.',
+                $demande->type === 'ANNULATION' ? 'ANNULATION' : 'CHANGEMENT',
+                [$user->id]
+            );
+
             return response()->json($this->payload($demande->fresh()), 200);
         });
     }
@@ -324,6 +344,12 @@ class DemandeController extends Controller
                 'statut' => 'REFUSEE',
                 'traite_par_id' => $user->id,
             ]);
+
+            NotificationDispatcher::send(
+                [$demande->enseignant_id],
+                'Votre demande de changement ou d’annulation a été refusée.',
+                'DEMANDE'
+            );
 
             return response()->json($this->payload($demande->fresh()), 200);
         });

@@ -38,22 +38,6 @@ class UserController extends Controller
         return null;
     }
 
-    private function groupesCorrespondentPromotion(array $groupeIds, ?int $promotionId): bool
-    {
-        if ($groupeIds === []) {
-            return true;
-        }
-
-        if ($promotionId === null) {
-            return false;
-        }
-
-        return DB::table('groupe')
-            ->whereIn('id', $groupeIds)
-            ->where('promotion_id', $promotionId)
-            ->count() === count($groupeIds);
-    }
-
     /**
      * Lister les utilisateurs.
      */
@@ -117,6 +101,13 @@ class UserController extends Controller
             return $response;
         }
 
+        if ($request->exists('groupe_ids')) {
+            return response()->json([
+                'message' => 'La création des groupes et l’affectation des étudiants relèvent du responsable de filière.',
+                'code' => 'GESTION_GROUPES_RESPONSABLE',
+            ], 403);
+        }
+
         $data = $request->validate([
             'nom' => ['required', 'string', 'max:150'],
             'prenom' => ['nullable', 'string', 'max:150'],
@@ -127,8 +118,6 @@ class UserController extends Controller
             'matricule' => ['nullable', 'string', 'max:30', 'unique:utilisateur,matricule'],
             'est_chef_departement' => ['sometimes', 'boolean'],
             'promotion_id' => ['nullable', 'integer', 'exists:promotion,id'],
-            'groupe_ids' => ['sometimes', 'array'],
-            'groupe_ids.*' => ['integer', 'distinct', 'exists:groupe,id'],
         ]);
 
         if (
@@ -136,11 +125,10 @@ class UserController extends Controller
             && (
                 !empty($data['matricule'])
                 || !empty($data['promotion_id'])
-                || !empty($data['groupe_ids'])
             )
         ) {
             return response()->json([
-                'message' => 'Seuls les étudiants peuvent avoir une promotion, un matricule et des groupes.',
+                'message' => 'Seuls les étudiants peuvent avoir une promotion et un matricule.',
                 'code' => 'DONNEES_ETUDIANT_INVALIDES',
             ], 422);
         }
@@ -155,25 +143,7 @@ class UserController extends Controller
             ], 422);
         }
 
-        if (
-            $data['role'] === 'ETUDIANT'
-            && !$this->groupesCorrespondentPromotion(
-                $data['groupe_ids'] ?? [],
-                isset($data['promotion_id']) ? (int) $data['promotion_id'] : null
-            )
-        ) {
-            return response()->json([
-                'message' => 'Les groupes doivent appartenir à la promotion de l’étudiant.',
-                'code' => 'GROUPES_PROMOTION_INCOMPATIBLES',
-            ], 422);
-        }
-
         $user = DB::transaction(function () use ($data) {
-
-            $groupeIds = $data['groupe_ids'] ?? [];
-
-            unset($data['groupe_ids']);
-
             if ($data['role'] !== 'ETUDIANT') {
                 $data['matricule'] = null;
                 $data['promotion_id'] = null;
@@ -185,10 +155,6 @@ class UserController extends Controller
 
             // Le cast hashed du modèle User chiffre le mot de passe.
             $user = User::create($data);
-
-            if (!empty($groupeIds)) {
-                $user->groupes()->sync($groupeIds);
-            }
 
             return $user;
         });
@@ -221,6 +187,13 @@ class UserController extends Controller
             return $response;
         }
 
+        if ($request->exists('groupe_ids')) {
+            return response()->json([
+                'message' => 'L’affectation des étudiants aux groupes relève du responsable de filière.',
+                'code' => 'GESTION_GROUPES_RESPONSABLE',
+            ], 403);
+        }
+
         $data = $request->validate([
             'nom' => ['sometimes', 'required', 'string', 'max:150'],
             'prenom' => ['sometimes', 'nullable', 'string', 'max:150'],
@@ -243,8 +216,6 @@ class UserController extends Controller
             ],
             'est_chef_departement' => ['sometimes', 'boolean'],
             'promotion_id' => ['sometimes', 'nullable', 'integer', 'exists:promotion,id'],
-            'groupe_ids' => ['sometimes', 'array'],
-            'groupe_ids.*' => ['integer', 'distinct', 'exists:groupe,id'],
         ]);
 
         $roleFinal = $data['role'] ?? $user->role;
@@ -254,11 +225,10 @@ class UserController extends Controller
             && (
                 !empty($data['matricule'])
                 || !empty($data['promotion_id'])
-                || !empty($data['groupe_ids'])
             )
         ) {
             return response()->json([
-                'message' => 'Seuls les étudiants peuvent avoir une promotion, un matricule et des groupes.',
+                'message' => 'Seuls les étudiants peuvent avoir une promotion et un matricule.',
                 'code' => 'DONNEES_ETUDIANT_INVALIDES',
             ], 422);
         }
@@ -277,27 +247,10 @@ class UserController extends Controller
             ? ($data['promotion_id'] === null ? null : (int) $data['promotion_id'])
             : ($user->promotion_id === null ? null : (int) $user->promotion_id);
 
-        if (
-            $roleFinal === 'ETUDIANT'
-            && !$this->groupesCorrespondentPromotion(
-                $data['groupe_ids'] ?? [],
-                $promotionFinale
-            )
-        ) {
-            return response()->json([
-                'message' => 'Les groupes doivent appartenir à la promotion de l’étudiant.',
-                'code' => 'GROUPES_PROMOTION_INCOMPATIBLES',
-            ], 422);
-        }
-
         $user = DB::transaction(function () use ($data, $user, $roleFinal, $promotionFinale) {
-
-            $groupeIds = $data['groupe_ids'] ?? null;
             $promotionChangee = $promotionFinale !== (
                 $user->promotion_id === null ? null : (int) $user->promotion_id
             );
-
-            unset($data['groupe_ids']);
 
             if (array_key_exists('mot_de_passe', $data) && empty($data['mot_de_passe'])) {
                 unset($data['mot_de_passe']);
@@ -307,7 +260,7 @@ class UserController extends Controller
                 $data['matricule'] = null;
                 $data['promotion_id'] = null;
                 $user->groupes()->detach();
-            } elseif ($promotionChangee && $groupeIds === null) {
+            } elseif ($promotionChangee) {
                 $user->groupes()->detach();
             }
 
@@ -316,10 +269,6 @@ class UserController extends Controller
             }
 
             $user->update($data);
-
-            if ($groupeIds !== null && $roleFinal === 'ETUDIANT') {
-                $user->groupes()->sync($groupeIds);
-            }
 
             return $user;
         });

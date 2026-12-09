@@ -98,6 +98,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::patch('promotions/{id}', [PromotionController::class, 'update']);
     Route::get('promotions/{id}/groupes', [PromotionController::class, 'groupes']);
+    Route::get('promotions/{id}/etudiants', [PromotionController::class, 'etudiants']);
     Route::post('promotions/{id}/groupes', [PromotionController::class, 'ajouterGroupe']);
     Route::post('promotions/{id}/groupes/repartition', [PromotionController::class, 'repartirGroupes']);
     Route::put('groupes/{id}/etudiants', [GroupeController::class, 'affecterEtudiants']);

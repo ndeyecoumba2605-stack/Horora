@@ -186,6 +186,16 @@ class EmploiDuTempsController extends Controller
                     ->merge($etudiants->pluck('id')->map(fn ($id) => (int) $id));
             }
 
+            if ($seances->contains(fn (Occupation $seance) => $seance->salle_id !== null)) {
+                $destinataires = $destinataires->merge(
+                    DB::table('utilisateur')
+                        ->where('role', 'SCOLARITE')
+                        ->where('actif', true)
+                        ->pluck('id')
+                        ->map(fn ($id) => (int) $id)
+                );
+            }
+
             $rows = $destinataires->unique()->map(fn ($userId) => [
                 'message' => 'Un nouvel emploi du temps a été publié.',
                 'type' => 'PUBLICATION',

@@ -32,7 +32,8 @@ class NotificationController extends Controller
             'ADMINISTRATEUR',
             'RESPONSABLE',
             'ENSEIGNANT',
-            'ETUDIANT'
+            'ETUDIANT',
+            'SCOLARITE'
         ])) {
             return response()->json([
                 'message' => 'Accès non autorisé.'
@@ -75,7 +76,8 @@ class NotificationController extends Controller
             'ADMINISTRATEUR',
             'RESPONSABLE',
             'ENSEIGNANT',
-            'ETUDIANT'
+            'ETUDIANT',
+            'SCOLARITE'
         ])) {
             return response()->json([
                 'message' => 'Accès non autorisé.'

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Groupe;
+use App\Models\Occupation;
+use App\Support\Api\NotificationDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -14,9 +16,7 @@ class GroupeController extends Controller
      *
      * PUT /groupes/{id}/etudiants
      *
-     * Rôles :
-     * ADMINISTRATEUR
-     * RESPONSABLE (ses filières)
+     * Rôle : RESPONSABLE (ses filières)
      */
     public function affecterEtudiants(Request $request, int $id)
     {
@@ -32,14 +32,10 @@ class GroupeController extends Controller
         $user = $request->user();
 
         // Vérifier les autorisations.
-        $estAutorise = $user->role === 'ADMINISTRATEUR';
-
-        if ($user->role === 'RESPONSABLE') {
-            $estAutorise =
-                $groupe->promotion &&
-                $groupe->promotion->filiere &&
-                $groupe->promotion->filiere->responsable_id == $user->id;
-        }
+        $estAutorise = $user->role === 'RESPONSABLE'
+            && $groupe->promotion
+            && $groupe->promotion->filiere
+            && (int) $groupe->promotion->filiere->responsable_id === (int) $user->id;
 
         if (!$estAutorise) {
             return response()->json([
@@ -79,13 +75,34 @@ class GroupeController extends Controller
         }
 
         // Remplacer la liste actuelle des étudiants du groupe.
-        DB::transaction(function () use ($groupe, $etudiantIds) {
+        $anciensEtudiants = $groupe->etudiants()->pluck('utilisateur.id');
+        DB::transaction(function () use ($groupe, $etudiantIds, $anciensEtudiants) {
             $groupe->etudiants()->sync($etudiantIds);
 
             // Mettre à jour l'effectif du groupe.
             $groupe->update([
                 'effectif' => count($etudiantIds)
             ]);
+
+            if ($anciensEtudiants->sort()->values()->all() !== collect($etudiantIds)->sort()->values()->all()) {
+                $seancesPubliees = Occupation::where('type', 'SEANCE')
+                    ->whereIn('id', DB::table('seance_groupe')
+                        ->where('groupe_id', $groupe->id)
+                        ->select('occupation_id'))
+                    ->whereHas('emploiDuTemps', fn ($query) => $query->where('statut', 'PUBLIE'))
+                    ->with(['groupes', 'emploiDuTemps.filiere'])
+                    ->get();
+
+                NotificationDispatcher::send(
+                    $anciensEtudiants
+                        ->merge($etudiantIds)
+                        ->merge($seancesPubliees->flatMap(
+                            fn (Occupation $seance) => NotificationDispatcher::sessionRecipients($seance)
+                        )),
+                    "La composition du groupe {$groupe->nom} a été mise à jour.",
+                    'GROUPES'
+                );
+            }
         });
 
         return response()->json($groupe->fresh(), 200);

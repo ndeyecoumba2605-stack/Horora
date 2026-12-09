@@ -17,6 +17,7 @@ use Carbon\Carbon;
 use App\Support\Api\SeancePayload;
 use App\Models\Disponibilite;
 use Illuminate\Support\Collection;
+use App\Support\Api\NotificationDispatcher;
 
 class SeanceController extends Controller
 {
@@ -289,6 +290,19 @@ class SeanceController extends Controller
             ? Disponibilite::where('enseignant_id', $enseignantCibleId)->get()
             : new Collection();
 
+        $seancesAvantModification = $validated['portee'] === 'SEANCE'
+            ? collect([$seance->load('groupes')])
+            : Occupation::where('type', 'SEANCE')
+                ->where('serie_id', $seance->serie_id)
+                ->where('debut', '>=', $seance->debut)
+                ->where('statut', '!=', 'ANNULEE')
+                ->with(['groupes', 'emploiDuTemps.filiere'])
+                ->get();
+        $destinatairesAvantModification = $seancesAvantModification
+            ->flatMap(fn (Occupation $occurrence) => NotificationDispatcher::sessionRecipients($occurrence))
+            ->unique()
+            ->values();
+
         $resultatTransaction = DB::transaction(function () use (
             $seance,
             $validated,
@@ -296,7 +310,9 @@ class SeanceController extends Controller
             $nouveauDebut,
             $nouvelleFin,
             $disponibilitesEnseignant,
-            $verifierDisponibilite
+            $verifierDisponibilite,
+            $destinatairesAvantModification,
+            $user
         ) {
                 $seanceVerrouillee = Occupation::whereKey($seance->id)
                     ->where('type', 'SEANCE')
@@ -343,6 +359,19 @@ class SeanceController extends Controller
                     }
 
                     $seanceVerrouillee->update($modifications);
+                    if ($seance->emploiDuTemps->statut === 'PUBLIE') {
+                        $destinataires = Occupation::with(['groupes', 'emploiDuTemps.filiere'])
+                            ->whereKey($seanceVerrouillee->id)
+                            ->get()
+                            ->flatMap(fn (Occupation $occurrence) => NotificationDispatcher::sessionRecipients($occurrence))
+                            ->merge($destinatairesAvantModification);
+                        NotificationDispatcher::send(
+                            $destinataires,
+                            'Une séance de votre emploi du temps a été modifiée.',
+                            'CHANGEMENT',
+                            [$user->id]
+                        );
+                    }
                     return null;
                 }
 
@@ -454,6 +483,20 @@ class SeanceController extends Controller
                     $occurrence->update($donnees);
                 }
 
+                if ($seance->emploiDuTemps->statut === 'PUBLIE') {
+                    $destinataires = Occupation::with(['groupes', 'emploiDuTemps.filiere'])
+                        ->whereIn('id', $idsSerie)
+                        ->get()
+                        ->flatMap(fn (Occupation $occurrence) => NotificationDispatcher::sessionRecipients($occurrence))
+                        ->merge($destinatairesAvantModification);
+                    NotificationDispatcher::send(
+                        $destinataires,
+                        'Une séance de votre emploi du temps a été modifiée.',
+                        'CHANGEMENT',
+                        [$user->id]
+                    );
+                }
+
                 return null;
         });
 
@@ -543,10 +586,22 @@ class SeanceController extends Controller
             ], 422);
         }
 
-        $seance->update([
-            'en_ligne' => true,
-            'salle_id' => null
-        ]);
+        $destinataires = NotificationDispatcher::sessionRecipients($seance);
+        DB::transaction(function () use ($seance, $user, $destinataires) {
+            $seance->update([
+                'en_ligne' => true,
+                'salle_id' => null
+            ]);
+
+            if ($seance->emploiDuTemps->statut === 'PUBLIE') {
+                NotificationDispatcher::send(
+                    $destinataires,
+                    'Une séance de votre emploi du temps se déroulera désormais en ligne.',
+                    'CHANGEMENT',
+                    [$user->id]
+                );
+            }
+        });
 
         $seance->refresh()->load([
                 'module',
@@ -601,9 +656,21 @@ class SeanceController extends Controller
         }
 
         // On conserve la séance dans l'historique.
-        $seance->update([
-            'statut' => 'ANNULEE'
-        ]);
+        $destinataires = NotificationDispatcher::sessionRecipients($seance);
+        DB::transaction(function () use ($seance, $user, $destinataires) {
+            $seance->update([
+                'statut' => 'ANNULEE'
+            ]);
+
+            if ($seance->emploiDuTemps->statut === 'PUBLIE') {
+                NotificationDispatcher::send(
+                    $destinataires,
+                    'Une séance de votre emploi du temps a été annulée.',
+                    'ANNULATION',
+                    [$user->id]
+                );
+            }
+        });
 
         $seance->refresh()->load([
                 'module',

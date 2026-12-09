@@ -79,7 +79,8 @@ paths:
       - RESPONSABLE
       - ENSEIGNANT
       - ETUDIANT
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      - SCOLARITE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT, SCOLARITE.'
       responses:
         '204':
           description: Succès (sans contenu)
@@ -93,7 +94,8 @@ paths:
       - RESPONSABLE
       - ENSEIGNANT
       - ETUDIANT
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      - SCOLARITE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT, SCOLARITE.'
       responses:
         '200':
           description: Succès
@@ -1081,6 +1083,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Erreur'
+  /enseignants:
+    get:
+      tags:
+      - Disponibilités
+      summary: Lister les enseignants actifs
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE.'
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                    nom:
+                      type: string
+                    prenom:
+                      type: string
+                      nullable: true
+                    email:
+                      type: string
+                      format: email
+                  required:
+                  - id
+                  - nom
+                  - email
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
   /enseignants/{id}/disponibilites:
     get:
       tags:
@@ -1976,7 +2017,8 @@ paths:
       - RESPONSABLE
       - ENSEIGNANT
       - ETUDIANT
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      - SCOLARITE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT, SCOLARITE.'
       parameters:
       - name: lue
         in: query
@@ -2002,7 +2044,8 @@ paths:
       - RESPONSABLE
       - ENSEIGNANT
       - ETUDIANT
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT.'
+      - SCOLARITE
+      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT, SCOLARITE.'
       parameters:
       - name: id
         in: path
@@ -2230,9 +2273,8 @@ paths:
       - Structure
       summary: Créer un groupe de TP
       x-roles:
-      - ADMINISTRATEUR
       - RESPONSABLE (ses filières)
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
       parameters:
       - name: id
         in: path
@@ -2270,15 +2312,68 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErreurValidation'
+  /promotions/{id}/etudiants:
+    get:
+      tags:
+      - Structure
+      summary: Lister les étudiants d'une promotion pour gérer les groupes
+      x-roles:
+      - RESPONSABLE (ses filières)
+      description: 'Rôles autorisés : RESPONSABLE (ses filières). Le résultat inclut les groupes auxquels chaque étudiant est déjà affecté.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Succès
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                    nom:
+                      type: string
+                    prenom:
+                      type: string
+                      nullable: true
+                    matricule:
+                      type: string
+                      nullable: true
+                    groupe_ids:
+                      type: array
+                      items:
+                        type: integer
+                  required:
+                  - id
+                  - nom
+                  - groupe_ids
+        '403':
+          description: Droit refusé par la Policy du rôle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: Promotion introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
   /promotions/{id}/groupes/repartition:
     post:
       tags:
       - Structure
       summary: Répartir la promotion en groupes selon la capacité du labo (effectif / capacité, arrondi au-dessus)
       x-roles:
-      - ADMINISTRATEUR
       - RESPONSABLE (ses filières)
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
       parameters:
       - name: id
         in: path
@@ -2324,9 +2419,8 @@ paths:
       - Structure
       summary: Définir les étudiants d'un groupe
       x-roles:
-      - ADMINISTRATEUR
       - RESPONSABLE (ses filières)
-      description: 'Rôles autorisés : ADMINISTRATEUR, RESPONSABLE (ses filières).'
+      description: 'Rôles autorisés : RESPONSABLE (ses filières).'
       parameters:
       - name: id
         in: path
@@ -2715,10 +2809,6 @@ components:
           type: boolean
         promotion_id:
           type: integer
-        groupe_ids:
-          type: array
-          items:
-            type: integer
       required:
       - nom
       - email
@@ -2845,6 +2935,7 @@ components:
           type: integer
         module_id:
           type: integer
+          nullable: true
       required:
       - id
       - nom
@@ -2993,6 +3084,11 @@ components:
           format: date
         filiere_id:
           type: integer
+        semaine_debut:
+          type: string
+          format: date
+          nullable: true
+          description: Début de semaine de l'emploi du temps, normalisé au lundi par l'API.
         seances:
           type: array
           items:
@@ -3010,6 +3106,11 @@ components:
           type: string
         filiere_id:
           type: integer
+        semaine_debut:
+          type: string
+          format: date
+          nullable: true
+          description: Date de la semaine visée; l'API la normalise au lundi.
       required:
       - semestre
       - filiere_id
@@ -3566,6 +3667,7 @@ components:
           type: integer
         module_id:
           type: integer
+          nullable: true
         etudiant_ids:
           type: array
           items:

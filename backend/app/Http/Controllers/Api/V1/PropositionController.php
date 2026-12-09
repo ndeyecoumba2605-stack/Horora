@@ -7,6 +7,7 @@ use App\Models\Occupation;
 use App\Models\Promotion;
 use App\Support\Api\StudentScheduleConflict;
 use App\Support\Api\TeacherAvailability;
+use App\Support\Api\NotificationDispatcher;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -124,15 +125,24 @@ class PropositionController extends Controller
             ], 422);
         }
 
-        // Créer la proposition
-        $proposition = PropositionCreneau::create([
-            'debut' => $validated['debut'],
-            'fin' => $validated['fin'],
-            'statut' => 'PROPOSE',
-            'delai_reponse' => $validated['delai_reponse'] ?? null,
-            'occupation_id' => $seance->id,
-            'enseignant_id' => $validated['enseignant_id']
-        ]);
+        $proposition = DB::transaction(function () use ($validated, $seance) {
+            $proposition = PropositionCreneau::create([
+                'debut' => $validated['debut'],
+                'fin' => $validated['fin'],
+                'statut' => 'PROPOSE',
+                'delai_reponse' => $validated['delai_reponse'] ?? null,
+                'occupation_id' => $seance->id,
+                'enseignant_id' => $validated['enseignant_id']
+            ]);
+
+            NotificationDispatcher::send(
+                [$proposition->enseignant_id],
+                'Un nouveau créneau vous a été proposé pour une séance.',
+                'PROPOSITION'
+            );
+
+            return $proposition;
+        });
 
         return response()->json($this->payload($proposition), 201);
     }
@@ -239,6 +249,13 @@ class PropositionController extends Controller
                 'statut' => 'ACCEPTE'
             ]);
 
+            NotificationDispatcher::send(
+                NotificationDispatcher::sessionRecipients($seance),
+                'Le créneau proposé a été accepté et le planning concerné a été mis à jour.',
+                'CHANGEMENT',
+                [$user->id]
+            );
+
             return response()->json($this->payload($proposition->fresh()), 200);
         });
     }
@@ -264,7 +281,9 @@ class PropositionController extends Controller
         ]);
 
         return DB::transaction(function () use ($user, $id, $validated) {
-            $proposition = PropositionCreneau::lockForUpdate()->findOrFail($id);
+            $proposition = PropositionCreneau::with('seance.emploiDuTemps.filiere')
+                ->lockForUpdate()
+                ->findOrFail($id);
 
             if ($proposition->enseignant_id != $user->id) {
                 return response()->json([
@@ -289,6 +308,12 @@ class PropositionController extends Controller
                 'fin' => $validated['contre_fin'],
                 'statut' => 'CONTRE_PROPOSE'
             ]);
+
+            NotificationDispatcher::send(
+                [$proposition->seance->emploiDuTemps->filiere->responsable_id],
+                'L’enseignant a proposé un autre créneau en réponse à votre proposition.',
+                'PROPOSITION'
+            );
 
             return response()->json($this->payload($proposition->fresh()), 200);
         });
@@ -390,6 +415,13 @@ class PropositionController extends Controller
             $proposition->update([
                 'statut' => 'VALIDE'
             ]);
+
+            NotificationDispatcher::send(
+                NotificationDispatcher::sessionRecipients($seance),
+                'La contre-proposition a été validée et le planning concerné a été mis à jour.',
+                'CHANGEMENT',
+                [$user->id]
+            );
 
             return response()->json($this->payload($proposition->fresh()), 200);
         });

@@ -7,6 +7,8 @@ use App\Models\Promotion;
 use App\Models\Groupe;
 use App\Models\Module;
 use App\Models\Salle;
+use App\Models\User;
+use App\Support\Api\NotificationDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -28,6 +30,13 @@ class PromotionController extends Controller
         return $user->role === 'RESPONSABLE'
             && $promotion->filiere
             && $promotion->filiere->responsable_id == $user->id;
+    }
+
+    private function estResponsableDePromotion(Promotion $promotion, $user): bool
+    {
+        return $user->role === 'RESPONSABLE'
+            && $promotion->filiere
+            && (int) $promotion->filiere->responsable_id === (int) $user->id;
     }
 
 
@@ -170,13 +179,43 @@ class PromotionController extends Controller
         );
     }
 
+    /**
+     * Lister les étudiants d'une promotion pour son responsable.
+     */
+    public function etudiants(Request $request, int $id)
+    {
+        $promotion = Promotion::with('filiere')->findOrFail($id);
+        abort_unless(
+            $this->estResponsableDePromotion($promotion, $request->user()),
+            403,
+            'Vous ne gérez pas cette filière.'
+        );
+
+        $etudiants = User::where('role', 'ETUDIANT')
+            ->where('promotion_id', $promotion->id)
+            ->with('groupes:id')
+            ->orderBy('nom')
+            ->orderBy('prenom')
+            ->get(['id', 'nom', 'prenom', 'matricule'])
+            ->map(fn (User $etudiant) => [
+                'id' => (int) $etudiant->id,
+                'nom' => $etudiant->nom,
+                'prenom' => $etudiant->prenom,
+                'matricule' => $etudiant->matricule,
+                'groupe_ids' => $etudiant->groupes->modelKeys(),
+            ])
+            ->values();
+
+        return response()->json($etudiants, 200);
+    }
+
 
     /**
      * 3. Ajouter un groupe à une promotion.
      *
      * POST /promotions/{id}/groupes
      *
-     * Rôles : ADMINISTRATEUR, RESPONSABLE (ses filières).
+     * Rôle : RESPONSABLE (ses filières).
      */
     public function ajouterGroupe(Request $request, int $id)
     {
@@ -190,7 +229,7 @@ class PromotionController extends Controller
 
         $user = $request->user();
 
-        if (!$this->peutGererPromotion($promotion, $user)) {
+        if (!$this->estResponsableDePromotion($promotion, $user)) {
             return response()->json([
                 'message' => 'Vous n\'êtes pas autorisé à ajouter un groupe à cette promotion.'
             ], 403);
@@ -279,6 +318,11 @@ class PromotionController extends Controller
 
             if ($etudiantIds !== []) {
                 $groupe->etudiants()->sync($etudiantIds);
+                NotificationDispatcher::send(
+                    $etudiantIds,
+                    "Vous avez été affecté(e) au groupe {$groupe->nom} de la promotion {$promotion->nom}.",
+                    'GROUPES'
+                );
             }
 
             return $groupe;
@@ -293,7 +337,7 @@ class PromotionController extends Controller
      *
      * POST /promotions/{id}/groupes/repartition
      *
-     * Rôles : ADMINISTRATEUR, RESPONSABLE (ses filières).
+     * Rôle : RESPONSABLE (ses filières).
      */
     public function repartirGroupes(Request $request, int $id)
     {
@@ -307,7 +351,7 @@ class PromotionController extends Controller
 
         $user = $request->user();
 
-        if (!$this->peutGererPromotion($promotion, $user)) {
+        if (!$this->estResponsableDePromotion($promotion, $user)) {
             return response()->json([
                 'message' => 'Vous n\'êtes pas autorisé à répartir cette promotion.'
             ], 403);
@@ -463,13 +507,18 @@ class PromotionController extends Controller
                     ]);
                 }
 
-                $groupes[] = $promotion->groupes()->create([
+                $groupe = $promotion->groupes()->create([
                     'nom' => 'G' . $i,
                     'effectif' => $effectifGroupe,
                     'module_id' => $module?->id,
                 ]);
                 if ($etudiantsDuGroupe !== []) {
                     $groupe->etudiants()->sync($etudiantsDuGroupe);
+                    NotificationDispatcher::send(
+                        $etudiantsDuGroupe,
+                        "Vous avez été affecté(e) au groupe {$groupe->nom} de la promotion {$promotion->nom}.",
+                        'GROUPES'
+                    );
                 }
                 $groupes[] = $groupe;
             }
