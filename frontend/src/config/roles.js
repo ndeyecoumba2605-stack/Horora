@@ -40,6 +40,7 @@ export const ROLE_CONFIG = {
     menu: [
       { to: '/responsable', label: 'Tableau de bord', icon: 'home', end: true },
       { to: '/responsable/emploi-du-temps', label: 'Emploi du temps', icon: 'calendar' },
+      { to: '/responsable/reconduire', label: 'Reconduire un EDT', icon: 'refresh' },
       { to: '/responsable/modules', label: 'Modules (CM / TD / TP)', icon: 'book' },
       { to: '/responsable/disponibilites', label: 'Disponibilités', icon: 'users' },
       { to: '/responsable/salles', label: 'Salles', icon: 'door' },

@@ -6,7 +6,7 @@ import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../components/ui/Toast';
 import NouvelEdtModal from './NouvelEdtModal';
 import { ErrorState, Loader, StatCard } from '../../components/ui/States';
-import { formatDate } from '../../utils/dates';
+import { formatDate, libelleSemaine, lundiDepuis } from '../../utils/dates';
 
 export default function ResponsableDashboard() {
   const { user } = useAuth();
@@ -76,11 +76,13 @@ export default function ResponsableDashboard() {
                     <span className={`badge ${e.statut === 'PUBLIE' ? 'badge-success' : 'badge-warning'}`}>{e.statut} • v{e.version}</span>
                   </div>
                   <p className="page-sub" style={{ fontSize: 12 }}>
-                    Semestre {e.semestre}{e.date_publication ? ` • Publié le ${formatDate(e.date_publication)}` : ''}
+                    {e.semaine_debut ? `${libelleSemaine(lundiDepuis(e.semaine_debut))} • ` : ''}Semestre {e.semestre}
+                    {e.date_publication ? ` • Publié le ${formatDate(e.date_publication)}` : ''}
                   </p>
                 </div>
                 <div className="row">
                   <Link to={`/responsable/emploi-du-temps?edt=${e.id}`} className="btn btn-outline">Ouvrir</Link>
+                  <Link to={`/responsable/reconduire?edt=${e.id}`} className="btn btn-soft">Reconduire</Link>
                   <button type="button" className="btn btn-success" disabled={e.statut === 'PUBLIE'} onClick={() => publier(e)}>Publier</button>
                 </div>
               </div>

@@ -64,13 +64,25 @@ class EmploiDuTempsController extends Controller
         $data = $request->validate([
             'semestre' => ['required', 'string', 'max:20'],
             'filiere_id' => ['required', 'integer', 'exists:filiere,id'],
+            // Emploi du temps hebdomadaire : n'importe quel jour de la semaine, ramené au lundi
+            'semaine_debut' => ['nullable', 'date'],
         ]);
+        $semaineDebut = isset($data['semaine_debut'])
+            ? Carbon::parse($data['semaine_debut'])->startOfWeek(Carbon::MONDAY)->toDateString()
+            : null;
         $filiere = Filiere::where('id', $data['filiere_id'])->where('responsable_id', $user->id)->first();
         if (!$filiere) {
             return response()->json(['message' => 'Vous ne pouvez pas créer un emploi du temps pour cette filière.'], 403);
         }
+        if (
+            $semaineDebut
+            && EmploiDuTemps::where('filiere_id', $data['filiere_id'])->whereDate('semaine_debut', $semaineDebut)->exists()
+        ) {
+            return response()->json(['message' => 'Un emploi du temps existe déjà pour cette filière et cette semaine.'], 422);
+        }
         $emploi = EmploiDuTemps::create([
             'semestre' => $data['semestre'],
+            'semaine_debut' => $semaineDebut,
             'filiere_id' => $data['filiere_id'],
             'statut' => 'BROUILLON',
             'version' => 1,
@@ -105,6 +117,7 @@ class EmploiDuTempsController extends Controller
             'version',
             'date_publication',
             'filiere_id',
+            'semaine_debut',
         ]);
         $seances = $emploi->seances;
         if ($user->role === 'ETUDIANT') {
@@ -214,6 +227,14 @@ class EmploiDuTempsController extends Controller
             'debut' => ['required', 'date'],
             'fin' => ['required', 'date', 'after:debut'],
         ]);
+        // Emploi du temps hebdomadaire : la séance doit tomber dans sa semaine.
+        if ($emploi->semaine_debut) {
+            $lundi = Carbon::parse($emploi->semaine_debut)->startOfDay();
+            $debutSeance = Carbon::parse($data['debut']);
+            if ($debutSeance->lt($lundi) || $debutSeance->gte($lundi->copy()->addDays(7))) {
+                return response()->json(['message' => 'La séance doit se situer dans la semaine de cet emploi du temps.'], 422);
+            }
+        }
         $module = Module::findOrFail($data['module_id']);
         if ($module->filiere_id != $emploi->filiere_id) {
             return response()->json(['message' => 'Ce module ne correspond pas à la filière de cet emploi du temps.'], 422);

@@ -12,6 +12,7 @@ class EmploiDuTemps extends Model
 
     protected $fillable = [
         'semestre',
+        'semaine_debut',
         'statut',
         'version',
         'date_publication',
@@ -23,6 +24,7 @@ class EmploiDuTemps extends Model
         return [
             'version' => 'integer',
             'date_publication' => 'date',
+            'semaine_debut' => 'date:Y-m-d',
             'filiere_id' => 'integer',
         ];
     }

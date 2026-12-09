@@ -21,7 +21,7 @@ class StudentScheduleConflict
         }
 
         foreach (DB::select(
-            'SELECT id FROM etudiants_en_conflit(?, ?::bigint[], ?, ?, ?)',
+            'SELECT t.id FROM etudiants_en_conflit(?, ?::bigint[], ?, ?, ?) AS t(id)',
             [$promotionId, $postgresGroupIds, $startsAt, $endsAt, $excludeOccupationId]
         ) as $conflict) {
             if (!in_array((int) $conflict->id, $excludedIds, true)) {

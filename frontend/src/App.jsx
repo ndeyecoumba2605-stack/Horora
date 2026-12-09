@@ -27,6 +27,7 @@ import ResponsableEmploiDuTemps from './pages/responsable/ResponsableEmploiDuTem
 import ResponsableModules from './pages/responsable/ResponsableModules';
 import ResponsableDisponibilites from './pages/responsable/ResponsableDisponibilites';
 import ResponsableDemandes from './pages/responsable/ResponsableDemandes';
+import ResponsableReconduire from './pages/responsable/ResponsableReconduire';
 import SallesLibresPage from './pages/shared/SallesLibresPage';
 
 import ScolariteTempsReel from './pages/scolarite/ScolariteTempsReel';
@@ -79,6 +80,7 @@ export default function App() {
               <Route path="responsable" element={<RequireRole roles={['RESPONSABLE']} />}>
                 <Route index element={<ResponsableDashboard />} />
                 <Route path="emploi-du-temps" element={<ResponsableEmploiDuTemps />} />
+                <Route path="reconduire" element={<ResponsableReconduire />} />
                 <Route path="modules" element={<ResponsableModules />} />
                 <Route path="disponibilites" element={<ResponsableDisponibilites />} />
                 <Route path="salles" element={<SallesLibresPage />} />

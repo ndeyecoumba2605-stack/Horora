@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api, { apiErrorMessage, asList } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../components/ui/Toast';
@@ -10,7 +10,7 @@ import WeekNav from '../../components/ui/WeekNav';
 import NouvelleSeanceModal from './NouvelleSeanceModal';
 import NouvelEdtModal from './NouvelEdtModal';
 import { useAuth } from '../../context/AuthContext';
-import { CRENEAUX, JOURS, formatDate, formatPlage, startOfWeek } from '../../utils/dates';
+import { CRENEAUX, JOURS, formatDate, formatPlage, libelleSemaine, lundiDepuis, startOfWeek } from '../../utils/dates';
 import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 
 const nomComplet = (u) => (u ? [u.prenom, u.nom].filter(Boolean).join(' ') : '—');
@@ -66,8 +66,12 @@ export default function ResponsableEmploiDuTemps() {
     if (list.length && !list.some((p) => String(p.id) === promotionId)) setPromotionId(String(list[0].id));
   }, [promotions.data, promotionId]);
 
-  // Au chargement d'un EDT, on se place sur la semaine de sa prochaine séance.
+  // Au chargement d'un EDT : sa semaine (EDT hebdomadaire), sinon la semaine de sa prochaine séance.
   useEffect(() => {
+    if (edt.data?.semaine_debut) {
+      setWeekStart(lundiDepuis(edt.data.semaine_debut));
+      return;
+    }
     const seances = edt.data?.seances || [];
     if (!seances.length) return;
     const now = Date.now();
@@ -112,6 +116,7 @@ export default function ResponsableEmploiDuTemps() {
     <NouvelEdtModal
       open={creationOpen}
       filieres={mesFilieres}
+      semestreParDefaut={edt.data?.semestre || ''}
       onClose={() => setCreationOpen(false)}
       onCreated={(nouvel) => {
         setCreationOpen(false);
@@ -190,13 +195,15 @@ export default function ResponsableEmploiDuTemps() {
           <select className="select select-auto" value={edtId} onChange={(ev) => setParams({ edt: ev.target.value })}>
             {base.data.edts.map((x) => {
               const f = base.data.filieres.find((fi) => Number(fi.id) === Number(x.filiere_id));
-              return <option key={x.id} value={x.id}>{f?.code || f?.nom || 'Filière'} — {x.semestre} ({x.statut})</option>;
+              const quand = x.semaine_debut ? `Sem. du ${formatDate(lundiDepuis(x.semaine_debut))}` : x.semestre;
+              return <option key={x.id} value={x.id}>{f?.code || f?.nom || 'Filière'} — {quand} ({x.statut})</option>;
             })}
           </select>
           <select className="select select-auto" value={promotionId} onChange={(ev) => setPromotionId(ev.target.value)}>
             {(promotions.data || []).map((p) => <option key={p.id} value={p.id}>{p.nom} ({p.effectif} ét.)</option>)}
           </select>
           <button type="button" className="btn btn-outline" onClick={() => setCreationOpen(true)}>+ Nouvel emploi du temps</button>
+          {e && <Link to={`/responsable/reconduire?edt=${e.id}`} className="btn btn-soft">Reconduire</Link>}
           <button type="button" className="btn btn-success" disabled={!e || publie} onClick={publier}>
             {publie ? 'Publié' : `Publier (v${e?.version ?? 1})`}
           </button>
@@ -211,7 +218,14 @@ export default function ResponsableEmploiDuTemps() {
           </select>
         </div>
         <div className="card row-between" style={{ padding: 14 }}>
-          <WeekNav weekStart={weekStart} onChange={setWeekStart} />
+          {e?.semaine_debut ? (
+            <div>
+              <span className="badge badge-primary">Emploi du temps hebdomadaire</span>
+              <p style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>{libelleSemaine(lundiDepuis(e.semaine_debut))}</p>
+            </div>
+          ) : (
+            <WeekNav weekStart={weekStart} onChange={setWeekStart} />
+          )}
         </div>
       </div>
 

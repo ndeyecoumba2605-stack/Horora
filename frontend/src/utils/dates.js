@@ -101,3 +101,15 @@ export function jourLabel(date) {
 export function isSameDay(a, b) {
   return toISODate(a) === toISODate(b);
 }
+
+// "2027-01-11" ou "2027-01-11T00:00:00Z" -> objet Date local du lundi.
+export function lundiDepuis(valeur) {
+  if (!valeur) return null;
+  const [a, m, j] = String(valeur).slice(0, 10).split('-').map(Number);
+  return new Date(a, m - 1, j);
+}
+
+export function libelleSemaine(lundi) {
+  if (!lundi) return '';
+  return `Semaine du ${formatDate(lundi)} au ${formatDate(addDays(lundi, 5))}`;
+}
