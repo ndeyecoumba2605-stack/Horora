@@ -110,7 +110,7 @@ export default function ResponsableReconduire() {
             debut: new Date(new Date(s.debut).getTime() + decalage).toISOString(),
             fin: new Date(new Date(s.fin).getTime() + decalage).toISOString(),
           };
-          if (s.type_seance === 'TP' && s.groupe_ids?.length) corps.groupe_ids = s.groupe_ids;
+          if (s.groupe_ids?.length) corps.groupe_ids = s.groupe_ids;
           try {
             await api.post(`/emplois-du-temps/${cible.edt.id}/seances`, corps);
             semaine.seances.push({ source: s, debut: corps.debut, fin: corps.fin, ok: true });

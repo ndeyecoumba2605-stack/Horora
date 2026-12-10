@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Demande;
 use App\Models\Occupation;
+use App\Models\Module;
 use App\Models\Promotion;
 use App\Support\Api\StudentScheduleConflict;
+use App\Support\Api\ScheduleConflict;
+use App\Support\Api\GroupVolumeAccounting;
 use App\Support\Api\TeacherAvailability;
 use App\Support\Api\NotificationDispatcher;
 use Carbon\Carbon;
@@ -237,6 +240,7 @@ class DemandeController extends Controller
             if ($demande->type === 'CHANGEMENT') {
                 $seance->load('groupes');
                 Promotion::whereKey($seance->promotion_id)->lockForUpdate()->firstOrFail();
+                Module::whereKey($seance->module_id)->lockForUpdate()->firstOrFail();
                 $nouveauDebut = Carbon::parse($demande->nouveau_debut);
                 $nouvelleFin = Carbon::parse($demande->nouvelle_fin);
                 $disponibilites = $seance->enseignant->disponibilites;
@@ -258,6 +262,16 @@ class DemandeController extends Controller
                     ], 409);
                 }
 
+                if (GroupVolumeAccounting::remainingForTargets(
+                    $seance->module,
+                    (int) $seance->promotion_id,
+                    $seance->type_seance,
+                    $seance->groupes->modelKeys(),
+                    [(int) $seance->id]
+                ) < $nouveauDebut->diffInSeconds($nouvelleFin, false) / 3600) {
+                    return response()->json(['message' => 'Le volume restant est insuffisant pour la durée demandée.'], 422);
+                }
+
                 if (StudentScheduleConflict::exists(
                     (int) $seance->promotion_id,
                     $seance->groupes->modelKeys(),
@@ -273,6 +287,23 @@ class DemandeController extends Controller
                             'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
                         ]],
                     ], 409);
+                }
+
+                if (ScheduleConflict::teacherExists(
+                    (int) $seance->enseignant_id,
+                    $nouveauDebut->toIso8601String(),
+                    $nouvelleFin->toIso8601String(),
+                    [(int) $seance->id]
+                )) {
+                    return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
+                }
+                if (!$seance->en_ligne && ScheduleConflict::roomExists(
+                    (int) $seance->salle_id,
+                    $nouveauDebut->toIso8601String(),
+                    $nouvelleFin->toIso8601String(),
+                    [(int) $seance->id]
+                )) {
+                    return response()->json(['message' => 'La salle est déjà occupée sur ce créneau.'], 409);
                 }
 
                 $seance->update([

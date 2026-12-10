@@ -51,4 +51,9 @@ class Groupe extends Model
             'utilisateur_id'
         );
     }
+
+    public function volumesModules(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ModuleGroupeVolume::class, 'groupe_id');
+    }
 }

@@ -92,7 +92,15 @@ export default function ModulesParFiliere({ onlyMine = false }) {
       {modules.data && !modules.data.length && <EmptyState title="Aucun module" message={promotionId ? 'Cette filière n’a pas encore de module.' : 'Ajoutez une promotion pour voir les volumes.'} />}
       {modules.data && modules.data.length > 0 && (
         <div className="grid-2">
-          {modules.data.map((m) => <ModuleVolumeCard key={m.id} module={m} badge={`Module n° ${m.id}`} />)}
+          {modules.data.map((m) => (
+            <ModuleVolumeCard
+              key={m.id}
+              module={m}
+              badge={`Module n° ${m.id}`}
+              editable={onlyMine && user.role === 'RESPONSABLE'}
+              onSaved={modules.reload}
+            />
+          ))}
         </div>
       )}
 

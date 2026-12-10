@@ -218,7 +218,9 @@ export default function ResponsableEmploiDuTemps() {
   const libelleSeance = (s) => {
     const mod = index.modules[Number(s.module_id)];
     const cible = s.groupe_ids?.length ? s.groupe_ids.map((id) => index.groupes[Number(id)]?.nom || `Groupe ${id}`).join(', ') : `Promo complète${promotion ? ` (${promotion.effectif} ét.)` : ''}`;
-    const lieu = s.en_ligne ? 'En ligne (sans salle)' : index.salles[Number(s.salle_id)] ? `Salle ${index.salles[Number(s.salle_id)].numero}` : 'Salle —';
+    const salle = index.salles[Number(s.salle_id)];
+    const typeSalle = salle?.type === 'LABO' ? 'Laboratoire' : salle?.type === 'AMPHI' ? 'Amphithéâtre' : 'Salle';
+    const lieu = s.en_ligne ? 'En ligne (sans salle)' : salle ? `${typeSalle} ${salle.numero}` : 'Salle —';
     return { mod, cible, lieu, ens: index.enseignants[Number(s.enseignant_id)] };
   };
 
@@ -288,6 +290,36 @@ export default function ResponsableEmploiDuTemps() {
       </div>
 
       {publie && <div className="alert alert-info">Cet emploi du temps est publié : il est en lecture seule. Les changements passent par les demandes des enseignants.</div>}
+
+      {modules.data?.length > 0 && (
+        <section className="card stack">
+          <div>
+            <h2 style={{ fontSize: 15, fontWeight: 700 }}>Suivi des volumes horaires par groupe</h2>
+            <p className="page-sub">Chaque groupe possède son propre quota ; les séances communes sont créditées une fois par groupe concerné.</p>
+          </div>
+          <div className="grid-2">
+            {modules.data.map((module) => (
+              <details key={module.id} className="card" style={{ padding: 12 }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{module.intitule}</summary>
+                {(module.volumes_par_groupe || []).map((group) => (
+                  <div key={group.groupe_id} style={{ borderTop: '1px solid var(--border)', marginTop: 10, paddingTop: 8 }}>
+                    <strong style={{ fontSize: 12 }}>{group.groupe_nom}</strong>
+                    <div className="grid-3" style={{ marginTop: 6 }}>
+                      {['cm', 'td', 'tp'].map((type) => (
+                        <div key={type} style={{ fontSize: 11, color: 'var(--muted)' }}>
+                          <strong>{type.toUpperCase()}</strong>
+                          <div>{group[`volume_${type}_programme`]} / {group[`volume_${type}_prevu`]} h</div>
+                          <div>{group[`volume_${type}_restant`]} h restantes</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
 
       {groupes.error && <ErrorState error={groupes.error} onRetry={groupes.reload} />}
       {edt.loading && <Loader />}
@@ -376,7 +408,7 @@ export default function ResponsableEmploiDuTemps() {
               <p style={{ fontSize: 13 }}>{cible} • {nomComplet(ens)} • <strong>{lieu}</strong></p>
               <div className="form-actions" style={{ marginTop: 8 }}>
                 <button type="button" className="btn btn-outline" onClick={() => setDetail(null)}>Fermer</button>
-                {detail.statut !== 'ANNULEE' && !detail.en_ligne && detail.type_seance !== 'TP' && (
+                {detail.statut !== 'ANNULEE' && !detail.en_ligne && (
                   <button type="button" className="btn btn-soft" onClick={() => actionSeance(detail, 'en-ligne')}>Passer en ligne</button>
                 )}
                 {detail.statut !== 'ANNULEE' && (

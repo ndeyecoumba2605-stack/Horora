@@ -1,9 +1,9 @@
 -- ============================================================================
 -- Plateforme de réservation de salles et gestion des emplois du temps
--- Thème 5 – Polytech Diamniadio (UAM) – Script de création PostgreSQL (v7 – avec rôle SCOLARITE)
+-- Thème 5 – Polytech Diamniadio (UAM) – Script de création PostgreSQL (v8)
 -- Périmètre : Polytech Diamniadio uniquement (aucune gestion multi-UFR)
--- Structure : filière > promotion > groupes (TP seulement) ; volumes CM/TD/TP ;
---             modalité des disponibilités ; contrôle des quotas horaires CM/TD/TP
+-- Structure : filière > promotion > groupes ; volumes CM/TD/TP par module/groupe ;
+--             modalité présentiel/en ligne ; contrôle des quotas horaires
 -- Prérequis : PostgreSQL >= 12 (extension btree_gist)
 -- ============================================================================
 CREATE EXTENSION IF NOT EXISTS btree_gist;
@@ -95,7 +95,6 @@ CREATE TABLE module (
 CREATE TRIGGER module_updated_at BEFORE UPDATE ON module
     FOR EACH ROW EXECUTE FUNCTION maj_updated_at();
 
--- Groupes : uniquement pour les TP.
 -- Groupes fixes : module_id NULL (valables pour tous les modules de la promotion).
 -- Groupes non fixes : définis par module (module_id renseigné).
 CREATE TABLE groupe (
@@ -240,6 +239,11 @@ CREATE TABLE serie_seances (
     CHECK (heure_debut < heure_fin),
     CHECK (groupe_id IS NULL OR type_seance = 'TP')
 );
+CREATE TABLE serie_seance_groupe (
+    serie_id  BIGINT NOT NULL REFERENCES serie_seances(id) ON DELETE CASCADE,
+    groupe_id BIGINT NOT NULL REFERENCES groupe(id)       ON DELETE RESTRICT,
+    PRIMARY KEY (serie_id, groupe_id)
+);
 
 -- Table unique : séances (type = SEANCE) et réservations (type = RESERVATION)
 CREATE TABLE occupation (
@@ -286,9 +290,6 @@ CREATE TABLE occupation (
         type <> 'SEANCE' OR (en_ligne = (salle_id IS NULL))
     ),
 
-    -- un TP ne se fait jamais en ligne
-    CONSTRAINT occupation_tp_presentiel_ck CHECK (type_seance IS DISTINCT FROM 'TP' OR en_ligne = FALSE),
-
     -- RÈGLE CRITIQUE 1 : pas de double occupation d'une même salle sur des plages chevauchantes
     CONSTRAINT occupation_salle_sans_chevauchement
         EXCLUDE USING gist (salle_id WITH =, tstzrange(debut, fin) WITH &&)
@@ -307,16 +308,154 @@ CREATE TABLE occupation (
 CREATE TRIGGER occupation_updated_at BEFORE UPDATE ON occupation
     FOR EACH ROW EXECUTE FUNCTION maj_updated_at();
 
--- Type de salle selon le type de séance (Polytech) : CM/TD en salle normale (ou amphi si capacité), TP en labo
+-- Séance sans ligne ici = promotion entière ; avec des lignes = groupes ciblés.
+CREATE TABLE seance_groupe (
+    occupation_id  BIGINT NOT NULL REFERENCES occupation(id) ON DELETE CASCADE,
+    groupe_id      BIGINT NOT NULL REFERENCES groupe(id)     ON DELETE RESTRICT,
+    PRIMARY KEY (occupation_id, groupe_id)
+);
+
+-- Chaque groupe compatible dispose d'un quota indépendant par module et type de séance.
+CREATE TABLE module_groupe_volume (
+    id         BIGSERIAL PRIMARY KEY,
+    module_id  BIGINT NOT NULL REFERENCES module(id) ON DELETE CASCADE,
+    groupe_id  BIGINT NOT NULL REFERENCES groupe(id) ON DELETE CASCADE,
+    volume_cm  INTEGER NOT NULL CHECK (volume_cm >= 0),
+    volume_td  INTEGER NOT NULL CHECK (volume_td >= 0),
+    volume_tp  INTEGER NOT NULL CHECK (volume_tp >= 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (module_id, groupe_id)
+);
+CREATE TRIGGER module_groupe_volume_updated_at BEFORE UPDATE ON module_groupe_volume
+    FOR EACH ROW EXECUTE FUNCTION maj_updated_at();
+
+CREATE OR REPLACE FUNCTION initialiser_volumes_groupes_module() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO module_groupe_volume (module_id, groupe_id, volume_cm, volume_td, volume_tp)
+    SELECT NEW.id, g.id, NEW.volume_cm, NEW.volume_td, NEW.volume_tp
+      FROM groupe g
+      JOIN promotion p ON p.id = g.promotion_id
+     WHERE p.filiere_id = NEW.filiere_id
+       AND ((p.groupes_tp_fixes AND g.module_id IS NULL)
+         OR (NOT p.groupes_tp_fixes AND g.module_id = NEW.id))
+    ON CONFLICT (module_id, groupe_id) DO NOTHING;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER module_volumes_groupes_init AFTER INSERT ON module
+    FOR EACH ROW EXECUTE FUNCTION initialiser_volumes_groupes_module();
+
+CREATE OR REPLACE FUNCTION initialiser_volumes_groupe_modules() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO module_groupe_volume (module_id, groupe_id, volume_cm, volume_td, volume_tp)
+    SELECT m.id, NEW.id, m.volume_cm, m.volume_td, m.volume_tp
+      FROM module m
+      JOIN promotion p ON p.filiere_id = m.filiere_id
+     WHERE p.id = NEW.promotion_id
+       AND ((p.groupes_tp_fixes AND NEW.module_id IS NULL)
+         OR (NOT p.groupes_tp_fixes AND NEW.module_id = m.id))
+    ON CONFLICT (module_id, groupe_id) DO NOTHING;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER groupe_volumes_modules_init AFTER INSERT ON groupe
+    FOR EACH ROW EXECUTE FUNCTION initialiser_volumes_groupe_modules();
+
+INSERT INTO module_groupe_volume (module_id, groupe_id, volume_cm, volume_td, volume_tp)
+SELECT m.id, g.id, m.volume_cm, m.volume_td, m.volume_tp
+  FROM module m
+  JOIN promotion p ON p.filiere_id = m.filiere_id
+  JOIN groupe g ON g.promotion_id = p.id
+   AND ((p.groupes_tp_fixes AND g.module_id IS NULL)
+     OR (NOT p.groupes_tp_fixes AND g.module_id = m.id))
+ON CONFLICT (module_id, groupe_id) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION heures_programmees_module_groupe(
+    p_module_id BIGINT,
+    p_promotion_id BIGINT,
+    p_groupe_id BIGINT,
+    p_type_seance VARCHAR
+) RETURNS NUMERIC LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (o.fin - o.debut)) / 3600.0), 0)
+      FROM occupation o
+     WHERE o.type = 'SEANCE'
+       AND o.statut IN ('EN_ATTENTE','CONFIRMEE')
+       AND o.module_id = p_module_id
+       AND o.promotion_id = p_promotion_id
+       AND o.type_seance = p_type_seance
+       AND (
+           NOT EXISTS (SELECT 1 FROM seance_groupe sg WHERE sg.occupation_id = o.id)
+           OR EXISTS (
+               SELECT 1 FROM seance_groupe sg
+                WHERE sg.occupation_id = o.id AND sg.groupe_id = p_groupe_id
+           )
+       )
+$$;
+
+CREATE OR REPLACE FUNCTION verifier_module_groupe_volume() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    m module%ROWTYPE;
+    g groupe%ROWTYPE;
+    p promotion%ROWTYPE;
+BEGIN
+    SELECT * INTO m FROM module WHERE id = NEW.module_id;
+    SELECT * INTO g FROM groupe WHERE id = NEW.groupe_id;
+    SELECT * INTO p FROM promotion WHERE id = g.promotion_id;
+    IF p.filiere_id IS DISTINCT FROM m.filiere_id
+       OR (p.groupes_tp_fixes AND g.module_id IS NOT NULL)
+       OR (NOT p.groupes_tp_fixes AND g.module_id IS DISTINCT FROM m.id) THEN
+        RAISE EXCEPTION 'Le groupe et le module ne sont pas compatibles' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.volume_cm > m.volume_cm OR NEW.volume_td > m.volume_td OR NEW.volume_tp > m.volume_tp THEN
+        RAISE EXCEPTION 'Un volume de groupe ne peut pas dépasser le volume de référence du module' USING ERRCODE = '23514';
+    END IF;
+    IF heures_programmees_module_groupe(m.id, p.id, g.id, 'CM') > NEW.volume_cm
+       OR heures_programmees_module_groupe(m.id, p.id, g.id, 'TD') > NEW.volume_td
+       OR heures_programmees_module_groupe(m.id, p.id, g.id, 'TP') > NEW.volume_tp THEN
+        RAISE EXCEPTION 'Le volume de groupe ne peut pas être inférieur aux heures déjà programmées' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER module_groupe_volume_ck BEFORE INSERT OR UPDATE ON module_groupe_volume
+    FOR EACH ROW EXECUTE FUNCTION verifier_module_groupe_volume();
+
+CREATE OR REPLACE FUNCTION verifier_volume_reference_module() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM module_groupe_volume v
+         WHERE v.module_id = NEW.id
+           AND (v.volume_cm > NEW.volume_cm OR v.volume_td > NEW.volume_td OR v.volume_tp > NEW.volume_tp)
+    ) THEN
+        RAISE EXCEPTION 'Les volumes de référence ne peuvent pas être inférieurs aux quotas attribués aux groupes'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER module_volume_reference_ck BEFORE UPDATE OF volume_cm, volume_td, volume_tp ON module
+    FOR EACH ROW EXECUTE FUNCTION verifier_volume_reference_module();
+
 CREATE OR REPLACE FUNCTION verifier_salle_seance() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-    t VARCHAR(10);
+    s salle%ROWTYPE;
+    filiere BIGINT;
 BEGIN
     IF NEW.type = 'SEANCE' AND NEW.salle_id IS NOT NULL THEN
-        SELECT type INTO t FROM salle WHERE id = NEW.salle_id;
-        IF (NEW.type_seance = 'TP' AND t <> 'LABO')
-           OR (NEW.type_seance IN ('CM','TD') AND t NOT IN ('SALLE','AMPHI')) THEN
-            RAISE EXCEPTION 'Type de salle (%) incompatible avec la séance %', t, NEW.type_seance USING ERRCODE = '23514';
+        SELECT * INTO s FROM salle WHERE id = NEW.salle_id;
+        IF (NEW.type_seance = 'TP' AND s.type <> 'LABO')
+           OR (NEW.type_seance IN ('CM','TD') AND s.type NOT IN ('SALLE','AMPHI','LABO')) THEN
+            RAISE EXCEPTION 'Type de salle (%) incompatible avec la séance %', s.type, NEW.type_seance USING ERRCODE = '23514';
+        END IF;
+        IF NEW.statut IN ('EN_ATTENTE','CONFIRMEE') AND NOT s.actif THEN
+            RAISE EXCEPTION 'Une séance ne peut pas réserver une salle inactive' USING ERRCODE = '23514';
+        END IF;
+        IF s.type = 'LABO' AND NEW.statut IN ('EN_ATTENTE','CONFIRMEE') THEN
+            SELECT e.filiere_id INTO filiere
+              FROM emploi_du_temps e
+             WHERE e.id = NEW.edt_id;
+            IF NOT EXISTS (
+                SELECT 1 FROM acces_labo a WHERE a.filiere_id = filiere AND a.salle_id = s.id
+            ) THEN
+                RAISE EXCEPTION 'Cette filière ne possède pas l’accès à ce laboratoire' USING ERRCODE = '23514';
+            END IF;
         END IF;
     END IF;
     RETURN NEW;
@@ -324,15 +463,68 @@ END $$;
 CREATE TRIGGER occupation_salle_ck BEFORE INSERT OR UPDATE ON occupation
     FOR EACH ROW EXECUTE FUNCTION verifier_salle_seance();
 
--- Contrôle des volumes horaires distincts CM / TD / TP par module et promotion
+CREATE OR REPLACE FUNCTION verifier_seance_groupe() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    o occupation%ROWTYPE;
+    g groupe%ROWTYPE;
+    p promotion%ROWTYPE;
+BEGIN
+    SELECT * INTO o FROM occupation WHERE id = NEW.occupation_id;
+    SELECT * INTO g FROM groupe WHERE id = NEW.groupe_id;
+    SELECT * INTO p FROM promotion WHERE id = o.promotion_id;
+    IF o.type <> 'SEANCE' OR o.type_seance NOT IN ('CM','TD','TP') THEN
+        RAISE EXCEPTION 'Seules les séances peuvent cibler des groupes' USING ERRCODE = '23514';
+    END IF;
+    IF g.promotion_id IS DISTINCT FROM o.promotion_id
+       OR (p.groupes_tp_fixes AND g.module_id IS NOT NULL)
+       OR (NOT p.groupes_tp_fixes AND g.module_id IS DISTINCT FROM o.module_id) THEN
+        RAISE EXCEPTION 'Groupe incompatible avec la promotion ou le module de la séance' USING ERRCODE = '23514';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM module_groupe_volume v
+         WHERE v.module_id = o.module_id AND v.groupe_id = g.id
+    ) THEN
+        RAISE EXCEPTION 'Aucun volume horaire n’est défini pour ce module et ce groupe' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER seance_groupe_ck BEFORE INSERT OR UPDATE ON seance_groupe
+    FOR EACH ROW EXECUTE FUNCTION verifier_seance_groupe();
+
+CREATE OR REPLACE FUNCTION verifier_serie_seance_groupe() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    s serie_seances%ROWTYPE;
+    g groupe%ROWTYPE;
+    p promotion%ROWTYPE;
+BEGIN
+    SELECT * INTO s FROM serie_seances WHERE id = NEW.serie_id;
+    SELECT * INTO g FROM groupe WHERE id = NEW.groupe_id;
+    SELECT * INTO p FROM promotion WHERE id = s.promotion_id;
+    IF g.promotion_id IS DISTINCT FROM s.promotion_id
+       OR (p.groupes_tp_fixes AND g.module_id IS NOT NULL)
+       OR (NOT p.groupes_tp_fixes AND g.module_id IS DISTINCT FROM s.module_id) THEN
+        RAISE EXCEPTION 'Le groupe ne correspond pas au module ou à la promotion de la série' USING ERRCODE = '23514';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM module_groupe_volume v
+         WHERE v.module_id = s.module_id AND v.groupe_id = g.id
+    ) THEN
+        RAISE EXCEPTION 'Aucun volume horaire n’est défini pour ce module et ce groupe' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER serie_seance_groupe_ck BEFORE INSERT OR UPDATE ON serie_seance_groupe
+    FOR EACH ROW EXECUTE FUNCTION verifier_serie_seance_groupe();
+
 CREATE OR REPLACE FUNCTION verifier_volume_horaire_seance() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     occupation_id_a_verifier BIGINT;
     o occupation%ROWTYPE;
     m module%ROWTYPE;
-    groupe RECORD;
+    v RECORD;
     heures_programmees NUMERIC;
     plafond INTEGER;
+    nombre_groupes INTEGER := 0;
 BEGIN
     IF TG_TABLE_NAME = 'occupation' THEN
         IF TG_OP = 'DELETE' THEN
@@ -340,31 +532,49 @@ BEGIN
         END IF;
         occupation_id_a_verifier := NEW.id;
     ELSIF TG_TABLE_NAME = 'seance_groupe' THEN
-        IF TG_OP = 'DELETE' THEN
-            occupation_id_a_verifier := OLD.occupation_id;
-        ELSE
-            occupation_id_a_verifier := NEW.occupation_id;
-        END IF;
+        occupation_id_a_verifier := CASE WHEN TG_OP = 'DELETE' THEN OLD.occupation_id ELSE NEW.occupation_id END;
     END IF;
 
-    SELECT * INTO o
-      FROM occupation
-     WHERE id = occupation_id_a_verifier;
-
+    SELECT * INTO o FROM occupation WHERE id = occupation_id_a_verifier;
     IF NOT FOUND OR o.type <> 'SEANCE' OR o.statut NOT IN ('EN_ATTENTE','CONFIRMEE') THEN
         RETURN NULL;
     END IF;
 
-    -- Serialise les contrôles du même module pour éviter les dépassements concurrents.
     SELECT * INTO m FROM module WHERE id = o.module_id FOR UPDATE;
 
-    plafond := CASE o.type_seance
-        WHEN 'CM' THEN m.volume_cm
-        WHEN 'TD' THEN m.volume_td
-        WHEN 'TP' THEN m.volume_tp
-    END;
+    FOR v IN
+        SELECT mgv.groupe_id,
+               CASE o.type_seance
+                   WHEN 'CM' THEN mgv.volume_cm
+                   WHEN 'TD' THEN mgv.volume_td
+                   WHEN 'TP' THEN mgv.volume_tp
+               END AS plafond
+          FROM module_groupe_volume mgv
+          JOIN groupe g ON g.id = mgv.groupe_id
+         WHERE mgv.module_id = o.module_id
+           AND g.promotion_id = o.promotion_id
+    LOOP
+        nombre_groupes := nombre_groupes + 1;
+        IF NOT EXISTS (SELECT 1 FROM seance_groupe sg WHERE sg.occupation_id = o.id)
+           OR EXISTS (
+               SELECT 1 FROM seance_groupe sg
+                WHERE sg.occupation_id = o.id AND sg.groupe_id = v.groupe_id
+           ) THEN
+            heures_programmees := heures_programmees_module_groupe(o.module_id, o.promotion_id, v.groupe_id, o.type_seance);
+            IF heures_programmees > v.plafond THEN
+                RAISE EXCEPTION 'Volume horaire % dépassé pour le groupe % (% h > % h)',
+                    o.type_seance, v.groupe_id, heures_programmees, v.plafond
+                    USING ERRCODE = '23514';
+            END IF;
+        END IF;
+    END LOOP;
 
-    IF o.type_seance <> 'TP' THEN
+    IF nombre_groupes = 0 THEN
+        plafond := CASE o.type_seance
+            WHEN 'CM' THEN m.volume_cm
+            WHEN 'TD' THEN m.volume_td
+            WHEN 'TP' THEN m.volume_tp
+        END;
         SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (x.fin - x.debut)) / 3600.0), 0)
           INTO heures_programmees
           FROM occupation x
@@ -373,103 +583,110 @@ BEGIN
            AND x.module_id = o.module_id
            AND x.promotion_id = o.promotion_id
            AND x.type_seance = o.type_seance;
-
         IF heures_programmees > plafond THEN
             RAISE EXCEPTION 'Volume horaire % dépassé pour ce module (% h > % h)',
                 o.type_seance, heures_programmees, plafond
                 USING ERRCODE = '23514';
         END IF;
-
-        RETURN NULL;
     END IF;
-
-    IF NOT EXISTS (
-        SELECT 1 FROM groupe WHERE promotion_id = o.promotion_id
-    ) THEN
-        SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (x.fin - x.debut)) / 3600.0), 0)
-          INTO heures_programmees
-          FROM occupation x
-         WHERE x.type = 'SEANCE'
-           AND x.statut IN ('EN_ATTENTE','CONFIRMEE')
-           AND x.module_id = o.module_id
-           AND x.promotion_id = o.promotion_id
-           AND x.type_seance = 'TP';
-
-        IF heures_programmees > plafond THEN
-            RAISE EXCEPTION 'Volume horaire TP dépassé pour ce module (% h > % h)',
-                heures_programmees, plafond
-                USING ERRCODE = '23514';
-        END IF;
-
-        RETURN NULL;
-    END IF;
-
-    FOR groupe IN
-        SELECT id FROM groupe WHERE promotion_id = o.promotion_id
-    LOOP
-        SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (x.fin - x.debut)) / 3600.0), 0)
-          INTO heures_programmees
-          FROM occupation x
-         WHERE x.type = 'SEANCE'
-           AND x.statut IN ('EN_ATTENTE','CONFIRMEE')
-           AND x.module_id = o.module_id
-           AND x.promotion_id = o.promotion_id
-           AND x.type_seance = 'TP'
-           AND (
-               NOT EXISTS (
-                   SELECT 1 FROM seance_groupe sg WHERE sg.occupation_id = x.id
-               )
-               OR EXISTS (
-                   SELECT 1 FROM seance_groupe sg
-                    WHERE sg.occupation_id = x.id
-                      AND sg.groupe_id = groupe.id
-               )
-           );
-
-        IF heures_programmees > plafond THEN
-            RAISE EXCEPTION 'Volume horaire TP dépassé pour le groupe % (% h > % h)',
-                groupe.id, heures_programmees, plafond
-                USING ERRCODE = '23514';
-        END IF;
-    END LOOP;
-
     RETURN NULL;
 END $$;
-DROP TRIGGER IF EXISTS occupation_volume_ck ON occupation;
 CREATE CONSTRAINT TRIGGER occupation_volume_ck
     AFTER INSERT OR UPDATE ON occupation
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION verifier_volume_horaire_seance();
-
--- Séance sans ligne ici = séance de PROMOTION ENTIÈRE (CM, TD, ou TP promo entière si capacité labo suffisante) ;
--- avec des lignes = séance divisée par groupes (TP seulement selon capacité du laboratoire).
-CREATE TABLE seance_groupe (
-    occupation_id  BIGINT NOT NULL REFERENCES occupation(id) ON DELETE CASCADE,
-    groupe_id      BIGINT NOT NULL REFERENCES groupe(id)     ON DELETE RESTRICT,
-    PRIMARY KEY (occupation_id, groupe_id)
-);
-
-CREATE OR REPLACE FUNCTION verifier_seance_groupe() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    o occupation%ROWTYPE;
-    g groupe%ROWTYPE;
-BEGIN
-    SELECT * INTO o FROM occupation WHERE id = NEW.occupation_id;
-    SELECT * INTO g FROM groupe WHERE id = NEW.groupe_id;
-    IF o.type <> 'SEANCE' OR o.type_seance <> 'TP' THEN
-        RAISE EXCEPTION 'Seuls les TP peuvent cibler des groupes' USING ERRCODE = '23514';
-    END IF;
-    IF g.promotion_id IS DISTINCT FROM o.promotion_id OR (g.module_id IS NOT NULL AND g.module_id <> o.module_id) THEN
-        RAISE EXCEPTION 'Groupe incompatible avec la promotion ou le module de la séance' USING ERRCODE = '23514';
-    END IF;
-    RETURN NEW;
-END $$;
-CREATE TRIGGER seance_groupe_ck BEFORE INSERT OR UPDATE ON seance_groupe
-    FOR EACH ROW EXECUTE FUNCTION verifier_seance_groupe();
 CREATE CONSTRAINT TRIGGER seance_groupe_volume_ck
     AFTER INSERT OR UPDATE OR DELETE ON seance_groupe
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION verifier_volume_horaire_seance();
+
+CREATE OR REPLACE FUNCTION verifier_capacite_occupation() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    occupation_id_a_verifier BIGINT;
+    o occupation%ROWTYPE;
+    capacite_salle INTEGER;
+    effectif_cible INTEGER;
+BEGIN
+    IF TG_TABLE_NAME = 'occupation' THEN
+        IF TG_OP = 'DELETE' THEN
+            RETURN NULL;
+        END IF;
+        occupation_id_a_verifier := NEW.id;
+    ELSE
+        occupation_id_a_verifier := CASE WHEN TG_OP = 'DELETE' THEN OLD.occupation_id ELSE NEW.occupation_id END;
+    END IF;
+    SELECT * INTO o FROM occupation WHERE id = occupation_id_a_verifier;
+    IF NOT FOUND OR o.type <> 'SEANCE' OR o.statut NOT IN ('EN_ATTENTE','CONFIRMEE') OR o.salle_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+    SELECT capacite INTO capacite_salle FROM salle WHERE id = o.salle_id;
+    IF EXISTS (SELECT 1 FROM seance_groupe sg WHERE sg.occupation_id = o.id) THEN
+        SELECT COUNT(DISTINCT eg.utilisateur_id) INTO effectif_cible
+              FROM seance_groupe sg
+              JOIN etudiant_groupe eg ON eg.groupe_id = sg.groupe_id
+         WHERE sg.occupation_id = o.id;
+    ELSE
+        SELECT effectif INTO effectif_cible FROM promotion WHERE id = o.promotion_id;
+    END IF;
+    IF capacite_salle < effectif_cible THEN
+        RAISE EXCEPTION 'La capacité de la salle (%) est inférieure à l’effectif ciblé (%)',
+            capacite_salle, effectif_cible
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER occupation_capacite_ck
+    AFTER INSERT OR UPDATE ON occupation
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION verifier_capacite_occupation();
+CREATE CONSTRAINT TRIGGER seance_groupe_capacite_ck
+    AFTER INSERT OR UPDATE OR DELETE ON seance_groupe
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION verifier_capacite_occupation();
+
+CREATE OR REPLACE FUNCTION verifier_capacite_groupe_etudiants() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    groupe_ids BIGINT[];
+    groupe_id_a_verifier BIGINT;
+    o RECORD;
+    capacite_salle INTEGER;
+    effectif_cible INTEGER;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        groupe_ids := ARRAY[OLD.groupe_id];
+    ELSIF TG_OP = 'UPDATE' THEN
+        groupe_ids := ARRAY[OLD.groupe_id, NEW.groupe_id];
+    ELSE
+        groupe_ids := ARRAY[NEW.groupe_id];
+    END IF;
+
+    FOREACH groupe_id_a_verifier IN ARRAY groupe_ids LOOP
+        FOR o IN
+            SELECT occupation.id, occupation.salle_id
+              FROM occupation
+              JOIN seance_groupe ON seance_groupe.occupation_id = occupation.id
+             WHERE seance_groupe.groupe_id = groupe_id_a_verifier
+               AND occupation.type = 'SEANCE'
+               AND occupation.statut IN ('EN_ATTENTE','CONFIRMEE')
+               AND occupation.salle_id IS NOT NULL
+        LOOP
+            SELECT capacite INTO capacite_salle FROM salle WHERE id = o.salle_id;
+            SELECT COUNT(DISTINCT eg.utilisateur_id) INTO effectif_cible
+              FROM seance_groupe sg
+              JOIN etudiant_groupe eg ON eg.groupe_id = sg.groupe_id
+             WHERE sg.occupation_id = o.id;
+            IF capacite_salle < effectif_cible THEN
+                RAISE EXCEPTION 'La capacité de la salle (%) est inférieure à l’effectif des groupes ciblés (%)',
+                    capacite_salle, effectif_cible
+                    USING ERRCODE = '23514';
+            END IF;
+        END LOOP;
+    END LOOP;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER etudiant_groupe_capacite_ck
+    AFTER INSERT OR UPDATE OR DELETE ON etudiant_groupe
+    FOR EACH ROW EXECUTE FUNCTION verifier_capacite_groupe_etudiants();
 
 -- Séances actives en conflit avec une cible (promotion entière si p_groupes est vide, sinon groupes) sur [p_debut, p_fin[
 CREATE OR REPLACE FUNCTION etudiants_en_conflit(p_promotion BIGINT, p_groupes BIGINT[], p_debut TIMESTAMPTZ, p_fin TIMESTAMPTZ,

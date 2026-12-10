@@ -6,9 +6,9 @@ import { JOURS, atTime, dayIndex, formatDate, toISODate } from '../../utils/date
 import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 
 const TYPES = [
-  { key: 'CM', label: 'CM — Promo complète', vol: 'volume_cm', rest: 'cm' },
+  { key: 'CM', label: 'CM — Cours magistral', vol: 'volume_cm', rest: 'cm' },
   { key: 'TD', label: 'TD — Travaux dirigés', vol: 'volume_td', rest: 'td' },
-  { key: 'TP', label: 'TP — Groupe en labo', vol: 'volume_tp', rest: 'tp' },
+  { key: 'TP', label: 'TP — Travaux pratiques', vol: 'volume_tp', rest: 'tp' },
 ];
 
 /**
@@ -33,11 +33,30 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
   const [serieHebdomadaire, setSerieHebdomadaire] = useState(false);
 
   const module = modules.find((m) => String(m.id) === form.module_id);
+  const groupesCompatibles = useMemo(
+    () => groupes.filter((g) => (
+      promotion?.groupes_tp_fixes
+        ? !g.module_id
+        : Number(g.module_id) === Number(module?.id)
+    )),
+    [groupes, promotion?.groupes_tp_fixes, module?.id],
+  );
   const type = TYPES.find((t) => t.key === form.type_seance);
   const duree = Number(module?.duree_seance) || 2;
   const debut = atTime(date, creneau.debut);
   const fin = new Date(debut.getTime() + duree * 3600 * 1000);
   const enLigne = form.modalite === 'EN_LIGNE';
+
+  function volumeRestant(typeKey) {
+    if (!module) return 0;
+    const volumes = module.volumes_par_groupe || [];
+    const cibles = form.groupe_ids.length
+      ? volumes.filter((g) => form.groupe_ids.includes(g.groupe_id))
+      : volumes;
+    return cibles.length
+      ? Math.min(...cibles.map((g) => Number(g[`volume_${typeKey}_restant`] || 0)))
+      : Number(module.heures_restantes?.[typeKey] ?? 0);
+  }
 
   // Types possibles pour le module choisi (volume > 0).
   const typesDispo = TYPES.filter((t) => !module || Number(module[t.vol]) > 0);
@@ -45,13 +64,13 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
     if (typesDispo.length && !typesDispo.some((t) => t.key === form.type_seance)) {
       setForm((f) => ({ ...f, type_seance: typesDispo[0].key }));
     }
+    setForm((f) => ({ ...f, groupe_ids: [] }));
   }, [form.module_id]);
 
-  // Un TP se fait toujours en présentiel (contrainte du schéma).
+  // Le mode en ligne ne réserve jamais de salle.
   useEffect(() => {
-    if (form.type_seance === 'TP' && enLigne) setForm((f) => ({ ...f, modalite: 'PRESENTIEL' }));
-    if (form.type_seance !== 'TP' && form.groupe_ids.length) setForm((f) => ({ ...f, groupe_ids: [] }));
-  }, [form.type_seance]);
+    if (enLigne && form.salle_id) setForm((f) => ({ ...f, salle_id: '' }));
+  }, [enLigne]);
 
   // Disponibilités de l'enseignant choisi.
   useEffect(() => {
@@ -71,7 +90,15 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
     }
     const params = { debut: debut.toISOString(), fin: fin.toISOString() };
     if (form.type_seance === 'TP') params.type = 'LABO';
-    if (form.type_seance !== 'TP' && promotion?.effectif) params.effectif = promotion.effectif;
+    params.type_seance = form.type_seance;
+    if (edt?.filiere_id) params.filiere_id = edt.filiere_id;
+    if (form.groupe_ids.length) {
+      params.groupe_ids = form.groupe_ids;
+      params.promotion_id = promotion.id;
+      params.module_id = module.id;
+    } else if (promotion?.effectif > 0) {
+      params.effectif = promotion.effectif;
+    }
     api
       .get('/salles/libres', { params })
       .then((r) => {
@@ -80,14 +107,14 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
         setForm((f) => (list.some((s) => String(s.id) === f.salle_id) ? f : { ...f, salle_id: list[0] ? String(list[0].id) : '' }));
       })
       .catch(() => setSallesLibres([]));
-  }, [form.type_seance, form.modalite, form.module_id, date, creneau.debut]);
+  }, [form.type_seance, form.modalite, form.module_id, form.groupe_ids, date, creneau.debut, groupesCompatibles]);
 
   // Avertissements calculés côté écran (les blocages définitifs viennent de l'API).
   const avertissements = useMemo(() => {
     const list = [];
     if (module && type) {
-      const restant = Number(module.heures_restantes?.[type.rest] ?? module[type.vol]);
-      if (restant < duree) list.push({ niveau: 'error', texte: `Volume horaire ${type.key} atteint pour ${module.intitule} (${restant} h restantes, séance de ${duree} h).` });
+      const restant = volumeRestant(type.rest);
+      if (restant < duree) list.push({ niveau: 'error', texte: `Volume horaire ${type.key} atteint pour au moins un groupe concerné par ${module.intitule} (${restant} h restantes, séance de ${duree} h).` });
     }
     const indispo = indispoPourDate(dispoEns, date);
     if (indispo) list.push({ niveau: 'error', texte: `Indisponibilité déclarée par l’enseignant${indispo.motif ? ` : « ${indispo.motif} »` : ''}.` });
@@ -97,16 +124,16 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
       list.push({ niveau: 'warning', texte: `Attention modalité : l’enseignant s’est déclaré disponible « ${d.modalite === 'EN_LIGNE' ? 'En ligne uniquement' : 'Présentiel uniquement'} » sur ce créneau.` });
     }
     if (!enLigne && !sallesLibres.length) list.push({ niveau: 'error', texte: 'Aucune salle libre adaptée sur ce créneau.' });
-    if (form.type_seance === 'TP' && !form.groupe_ids.length && groupes.length) list.push({ niveau: 'warning', texte: 'Aucun groupe choisi : le TP concernera toute la promotion.' });
+    if (!form.groupe_ids.length && groupesCompatibles.length) list.push({ niveau: 'warning', texte: 'Aucun groupe choisi : la séance concernera toute la promotion.' });
     return list;
-  }, [module, type, duree, dispoEns, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupes.length]);
+  }, [module, type, duree, dispoEns, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupesCompatibles.length]);
 
   function toggleGroupe(id) {
     setForm((f) => ({
       ...f,
       groupe_ids: f.groupe_ids.includes(id)
         ? f.groupe_ids.filter((g) => g !== id)
-        : serieHebdomadaire ? [id] : [...f.groupe_ids, id],
+        : [...f.groupe_ids, id],
     }));
   }
 
@@ -139,10 +166,10 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           heure_fin: heureFin,
           date_debut: toISODate(date),
         };
-        if (form.type_seance === 'TP' && form.groupe_ids.length) serieBody.groupe_id = form.groupe_ids[0];
+        if (form.groupe_ids.length) serieBody.groupe_ids = form.groupe_ids;
         await api.post(`/emplois-du-temps/${edt.id}/series`, serieBody);
       } else {
-        if (form.type_seance === 'TP' && form.groupe_ids.length) body.groupe_ids = form.groupe_ids;
+        if (form.groupe_ids.length) body.groupe_ids = form.groupe_ids;
         await api.post(`/emplois-du-temps/${edt.id}/seances`, body);
       }
       toast(
@@ -174,7 +201,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
             <select className="select" value={form.type_seance} onChange={(e) => setForm({ ...form, type_seance: e.target.value })}>
               {typesDispo.map((t) => (
                 <option key={t.key} value={t.key}>
-                  {t.label}{module ? ` (${module.heures_restantes?.[t.rest] ?? module[t.vol]} h restantes)` : ''}
+                  {t.label}{module ? ` (${volumeRestant(t.rest)} h restantes)` : ''}
                 </option>
               ))}
             </select>
@@ -187,7 +214,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           </div>
           <div>
             <label className="label">Modalité</label>
-            <select className="select" value={form.modalite} onChange={(e) => setForm({ ...form, modalite: e.target.value })} disabled={form.type_seance === 'TP'}>
+            <select className="select" value={form.modalite} onChange={(e) => setForm({ ...form, modalite: e.target.value })}>
               <option value="PRESENTIEL">Présentiel (salle réservée)</option>
               <option value="EN_LIGNE">En ligne (aucune salle)</option>
             </select>
@@ -200,15 +227,14 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
             checked={serieHebdomadaire}
             onChange={(e) => {
               setSerieHebdomadaire(e.target.checked);
-              if (e.target.checked) setForm((current) => ({ ...current, groupe_ids: current.groupe_ids.slice(0, 1) }));
             }}
           />
-          <span>Créer une série hebdomadaire jusqu’à épuisement du volume horaire</span>
+          <span>Créer une série hebdomadaire jusqu’à épuisement du volume horaire restant</span>
         </label>
 
         {!enLigne && (
           <div>
-            <label className="label">Salle libre {form.type_seance === 'TP' ? '(laboratoires)' : `(≥ ${promotion?.effectif || 0} places)`}</label>
+            <label className="label">Salle libre{form.type_seance === 'TP' ? ' (laboratoire)' : ''}</label>
             <select className="select" required value={form.salle_id} onChange={(e) => setForm({ ...form, salle_id: e.target.value })}>
               {sallesLibres.length === 0 && <option value="">Aucune salle libre</option>}
               {sallesLibres.map((s) => <option key={s.id} value={s.id}>{s.numero} — {s.capacite} places{s.batiment ? ` • ${s.batiment}` : ''}</option>)}
@@ -216,18 +242,18 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           </div>
         )}
 
-        {form.type_seance === 'TP' && groupes.length > 0 && (
+        {groupesCompatibles.length > 0 && (
           <div>
-            <label className="label">{serieHebdomadaire ? 'Groupe concerné par la série' : 'Groupes concernés'}</label>
+            <label className="label">Groupes concernés</label>
             <div className="row">
-              {groupes.map((g) => (
+              {groupesCompatibles.map((g) => (
                 <label key={g.id} className={`btn btn-sm ${form.groupe_ids.includes(g.id) ? 'btn-soft' : 'btn-outline'}`}>
                   <input type="checkbox" style={{ display: 'none' }} checked={form.groupe_ids.includes(g.id)} onChange={() => toggleGroupe(g.id)} />
                   {g.nom}
                 </label>
               ))}
             </div>
-            {serieHebdomadaire && <p className="page-sub">Une série de TP cible un seul groupe.</p>}
+            <p className="page-sub">Sans groupe sélectionné, la séance concerne toute la promotion.</p>
           </div>
         )}
 

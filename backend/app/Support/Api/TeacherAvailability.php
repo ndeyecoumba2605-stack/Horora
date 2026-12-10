@@ -62,10 +62,6 @@ class TeacherAvailability
                 return false;
             }
 
-            if ($typeSeance === 'TP') {
-                return !$enLigne && $disponibilite->modalite !== 'EN_LIGNE';
-            }
-
             return $enLigne
                 ? in_array($disponibilite->modalite, ['EN_LIGNE', 'LES_DEUX'], true)
                 : in_array($disponibilite->modalite, ['PRESENTIEL', 'LES_DEUX'], true);

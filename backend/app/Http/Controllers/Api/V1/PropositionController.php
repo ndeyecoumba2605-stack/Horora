@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\PropositionCreneau;
 use App\Models\Occupation;
+use App\Models\Module;
 use App\Models\Promotion;
 use App\Support\Api\StudentScheduleConflict;
+use App\Support\Api\ScheduleConflict;
+use App\Support\Api\GroupVolumeAccounting;
 use App\Support\Api\TeacherAvailability;
 use App\Support\Api\NotificationDispatcher;
 use Carbon\Carbon;
@@ -16,6 +19,19 @@ use App\Http\Controllers\Controller;
 
 class PropositionController extends Controller
 {
+    private function volumeDisponible(Occupation $seance, Carbon $debut, Carbon $fin): bool
+    {
+        $seance->loadMissing(['groupes', 'module']);
+
+        return GroupVolumeAccounting::remainingForTargets(
+            $seance->module,
+            (int) $seance->promotion_id,
+            $seance->type_seance,
+            $seance->groupes->modelKeys(),
+            [(int) $seance->id]
+        ) >= $debut->diffInSeconds($fin, false) / 3600;
+    }
+
     private function payload(PropositionCreneau $proposition): array
     {
         return [
@@ -87,7 +103,7 @@ class PropositionController extends Controller
         ]);
 
         // Vérifier que la séance existe
-        $seance = Occupation::with('emploiDuTemps.filiere')
+        $seance = Occupation::with(['emploiDuTemps.filiere', 'enseignant.disponibilites', 'groupes'])
             ->where('id', $validated['seance_id'])
             ->where('type', 'SEANCE')
             ->first();
@@ -123,6 +139,46 @@ class PropositionController extends Controller
             return response()->json([
                 'message' => 'Cet enseignant ne correspond pas à la séance.'
             ], 422);
+        }
+
+        $debut = Carbon::parse($validated['debut']);
+        $fin = Carbon::parse($validated['fin']);
+        if (!TeacherAvailability::allows(
+            $seance->enseignant->disponibilites,
+            $debut,
+            $fin,
+            $seance->type_seance,
+            (bool) $seance->en_ligne
+        )) {
+            return response()->json(['message' => 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.'], 422);
+        }
+        if (!$this->volumeDisponible($seance, $debut, $fin)) {
+            return response()->json(['message' => 'Le volume horaire restant est insuffisant pour la durée proposée.'], 422);
+        }
+        if (ScheduleConflict::teacherExists(
+            (int) $seance->enseignant_id,
+            $debut->toIso8601String(),
+            $fin->toIso8601String(),
+            [(int) $seance->id]
+        )) {
+            return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
+        }
+        if (!$seance->en_ligne && ScheduleConflict::roomExists(
+            (int) $seance->salle_id,
+            $debut->toIso8601String(),
+            $fin->toIso8601String(),
+            [(int) $seance->id]
+        )) {
+            return response()->json(['message' => 'La salle est déjà occupée sur ce créneau.'], 409);
+        }
+        if (StudentScheduleConflict::exists(
+            (int) $seance->promotion_id,
+            $seance->groupes->modelKeys(),
+            $debut->toIso8601String(),
+            $fin->toIso8601String(),
+            (int) $seance->id
+        )) {
+            return response()->json(['message' => 'Les étudiants ciblés ont déjà une séance sur ce créneau.'], 409);
         }
 
         $proposition = DB::transaction(function () use ($validated, $seance) {
@@ -202,6 +258,7 @@ class PropositionController extends Controller
             }
             $seance->load('groupes');
             Promotion::whereKey($seance->promotion_id)->lockForUpdate()->firstOrFail();
+            Module::whereKey($seance->module_id)->lockForUpdate()->firstOrFail();
             $debut = Carbon::parse($proposition->debut);
             $fin = Carbon::parse($proposition->fin);
 
@@ -221,6 +278,9 @@ class PropositionController extends Controller
                     ]],
                 ], 409);
             }
+            if (!$this->volumeDisponible($seance, $debut, $fin)) {
+                return response()->json(['message' => 'Le volume horaire restant est insuffisant pour la durée proposée.'], 422);
+            }
 
             if (StudentScheduleConflict::exists(
                 (int) $seance->promotion_id,
@@ -237,6 +297,22 @@ class PropositionController extends Controller
                         'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
                     ]],
                 ], 409);
+            }
+            if (ScheduleConflict::teacherExists(
+                (int) $seance->enseignant_id,
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                [(int) $seance->id]
+            )) {
+                return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
+            }
+            if (!$seance->en_ligne && ScheduleConflict::roomExists(
+                (int) $seance->salle_id,
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                [(int) $seance->id]
+            )) {
+                return response()->json(['message' => 'La salle est déjà occupée sur ce créneau.'], 409);
             }
 
             // Appliquer le nouveau créneau à la séance
@@ -300,6 +376,49 @@ class PropositionController extends Controller
                 return response()->json([
                     'message' => 'Le délai de réponse est dépassé.'
                 ], 422);
+            }
+
+            $seance = $proposition->seance;
+            $seance->load(['groupes', 'enseignant.disponibilites']);
+            Module::whereKey($seance->module_id)->lockForUpdate()->firstOrFail();
+            $debut = Carbon::parse($validated['contre_debut']);
+            $fin = Carbon::parse($validated['contre_fin']);
+            if (!TeacherAvailability::allows(
+                $seance->enseignant->disponibilites,
+                $debut,
+                $fin,
+                $seance->type_seance,
+                (bool) $seance->en_ligne
+            )) {
+                return response()->json(['message' => 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.'], 422);
+            }
+            if (!$this->volumeDisponible($seance, $debut, $fin)) {
+                return response()->json(['message' => 'Le volume horaire restant est insuffisant pour la contre-proposition.'], 422);
+            }
+            if (ScheduleConflict::teacherExists(
+                (int) $seance->enseignant_id,
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                [(int) $seance->id]
+            )) {
+                return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
+            }
+            if (!$seance->en_ligne && ScheduleConflict::roomExists(
+                (int) $seance->salle_id,
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                [(int) $seance->id]
+            )) {
+                return response()->json(['message' => 'La salle est déjà occupée sur ce créneau.'], 409);
+            }
+            if (StudentScheduleConflict::exists(
+                (int) $seance->promotion_id,
+                $seance->groupes->modelKeys(),
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                (int) $seance->id
+            )) {
+                return response()->json(['message' => 'Les étudiants ciblés ont déjà une séance sur ce créneau.'], 409);
             }
 
             $proposition->update([
@@ -368,6 +487,7 @@ class PropositionController extends Controller
             }
             $seance->load('groupes');
             Promotion::whereKey($seance->promotion_id)->lockForUpdate()->firstOrFail();
+            Module::whereKey($seance->module_id)->lockForUpdate()->firstOrFail();
             $debut = Carbon::parse($proposition->debut);
             $fin = Carbon::parse($proposition->fin);
 
@@ -387,6 +507,9 @@ class PropositionController extends Controller
                     ]],
                 ], 409);
             }
+            if (!$this->volumeDisponible($seance, $debut, $fin)) {
+                return response()->json(['message' => 'Le volume horaire restant est insuffisant pour la contre-proposition.'], 422);
+            }
 
             if (StudentScheduleConflict::exists(
                 (int) $seance->promotion_id,
@@ -403,6 +526,22 @@ class PropositionController extends Controller
                         'message' => 'Au moins un étudiant ciblé a déjà une séance sur ce créneau.',
                     ]],
                 ], 409);
+            }
+            if (ScheduleConflict::teacherExists(
+                (int) $seance->enseignant_id,
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                [(int) $seance->id]
+            )) {
+                return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
+            }
+            if (!$seance->en_ligne && ScheduleConflict::roomExists(
+                (int) $seance->salle_id,
+                $debut->toIso8601String(),
+                $fin->toIso8601String(),
+                [(int) $seance->id]
+            )) {
+                return response()->json(['message' => 'La salle est déjà occupée sur ce créneau.'], 409);
             }
 
             // Appliquer le créneau proposé par l'enseignant

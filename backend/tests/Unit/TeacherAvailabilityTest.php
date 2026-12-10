@@ -32,6 +32,26 @@ class TeacherAvailabilityTest extends TestCase
     }
 
     #[Test]
+    public function it_allows_an_online_tp_when_the_teacher_is_available_online(): void
+    {
+        $availability = new Disponibilite([
+            'nature' => 'DISPONIBLE',
+            'modalite' => 'EN_LIGNE',
+            'jour_semaine' => 1,
+            'heure_debut' => '09:00:00',
+            'heure_fin' => '11:00:00',
+        ]);
+
+        self::assertTrue(TeacherAvailability::allows(
+            new Collection([$availability]),
+            Carbon::parse('2026-03-02 09:00:00'),
+            Carbon::parse('2026-03-02 10:00:00'),
+            'TP',
+            true
+        ));
+    }
+
+    #[Test]
     public function an_overlapping_declared_unavailability_overrides_a_available_slot(): void
     {
         $availabilities = new Collection([

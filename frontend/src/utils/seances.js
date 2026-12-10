@@ -13,7 +13,10 @@ export function moduleLabel(event) {
 
 export function lieuLabel(event) {
   if (event?.enLigne || event?.en_ligne) return 'En ligne (sans salle)';
-  if (event?.salle?.numero) return `Salle ${event.salle.numero}`;
+  if (event?.salle?.numero) {
+    const type = event.salle.type === 'LABO' ? 'Laboratoire' : event.salle.type === 'AMPHI' ? 'Amphithéâtre' : 'Salle';
+    return `${type} ${event.salle.numero}`;
+  }
   return 'Salle à définir';
 }
 

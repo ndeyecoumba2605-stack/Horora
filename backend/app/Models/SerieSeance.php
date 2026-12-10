@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SerieSeance extends Model
@@ -44,6 +45,16 @@ class SerieSeance extends Model
     public function groupe(): BelongsTo
     {
         return $this->belongsTo(Groupe::class, 'groupe_id');
+    }
+
+    public function groupes(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Groupe::class,
+            'serie_seance_groupe',
+            'serie_id',
+            'groupe_id'
+        );
     }
 
     public function occupations(): HasMany

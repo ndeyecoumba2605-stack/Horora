@@ -96,6 +96,18 @@ class ModuleController extends Controller
                     'volume_cm' => ['La somme des volumes horaires doit être supérieure à zéro.'],
                 ]);
             }
+            $volumesGroupes = DB::table('module_groupe_volume')
+                ->where('module_id', $module->id)
+                ->get(['groupe_id', 'volume_cm', 'volume_td', 'volume_tp']);
+            foreach ($volumesGroupes as $volumeGroupe) {
+                foreach ($volumesFinals as $champ => $volumeReference) {
+                    if ($volumeGroupe->{$champ} > $volumeReference) {
+                        throw ValidationException::withMessages([
+                            $champ => ['Le volume de référence ne peut pas être inférieur au quota attribué à un groupe.'],
+                        ]);
+                    }
+                }
+            }
 
             $promotionsPlanifiees = DB::table('occupation')
                 ->where('module_id', $module->id)

@@ -41,4 +41,9 @@ class Module extends Model
     {
         return $this->hasMany(Groupe::class, 'module_id');
     }
+
+    public function volumesGroupes(): HasMany
+    {
+        return $this->hasMany(ModuleGroupeVolume::class, 'module_id');
+    }
 }

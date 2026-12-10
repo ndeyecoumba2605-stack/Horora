@@ -74,6 +74,35 @@ class GroupeController extends Controller
             ], 422);
         }
 
+        $seancesAvecSalle = DB::table('occupation as o')
+            ->join('seance_groupe as sg', 'sg.occupation_id', '=', 'o.id')
+            ->join('salle as s', 's.id', '=', 'o.salle_id')
+            ->where('sg.groupe_id', $groupe->id)
+            ->where('o.type', 'SEANCE')
+            ->whereIn('o.statut', ['EN_ATTENTE', 'CONFIRMEE'])
+            ->get(['o.id', 's.capacite']);
+        foreach ($seancesAvecSalle as $seance) {
+            $autresGroupes = DB::table('seance_groupe')
+                ->where('occupation_id', $seance->id)
+                ->where('groupe_id', '<>', $groupe->id)
+                ->pluck('groupe_id');
+            $etudiantsAutresGroupes = $autresGroupes->isEmpty()
+                ? collect()
+                : DB::table('etudiant_groupe')
+                    ->whereIn('groupe_id', $autresGroupes)
+                    ->distinct()
+                    ->pluck('utilisateur_id');
+            $effectifCible = $etudiantsAutresGroupes
+                ->merge($etudiantIds)
+                ->unique()
+                ->count();
+            if ($effectifCible > $seance->capacite) {
+                return response()->json([
+                    'message' => 'La nouvelle composition du groupe dépasse la capacité de la salle d’une séance déjà planifiée.',
+                ], 422);
+            }
+        }
+
         // Remplacer la liste actuelle des étudiants du groupe.
         $anciensEtudiants = $groupe->etudiants()->pluck('utilisateur.id');
         DB::transaction(function () use ($groupe, $etudiantIds, $anciensEtudiants) {

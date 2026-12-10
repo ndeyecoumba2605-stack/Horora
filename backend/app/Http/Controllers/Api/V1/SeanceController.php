@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Occupation;
+use App\Models\Module;
 use App\Models\Promotion;
 use App\Models\Salle;
 use App\Models\SerieSeance;
 use App\Support\Api\StudentScheduleConflict;
+use App\Support\Api\GroupVolumeAccounting;
+use App\Support\Api\ScheduleConflict;
 use App\Support\Api\TeacherAvailability;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -198,10 +201,12 @@ class SeanceController extends Controller
                 'integer',
                 'exists:utilisateur,id'
             ],
+            'groupe_ids' => ['sometimes', 'array'],
+            'groupe_ids.*' => ['integer', 'distinct', 'exists:groupe,id'],
         ]);
 
         $modifications = collect($validated)
-            ->except('portee')
+            ->except(['portee', 'groupe_ids'])
             ->all();
 
         if (empty($modifications)) {
@@ -256,10 +261,10 @@ class SeanceController extends Controller
                 return response()->json(['message' => 'Une séance de TP doit se dérouler dans un laboratoire.'], 422);
             }
             if (in_array($seance->type_seance, ['CM', 'TD'], true)
-                && !in_array($salle->type, ['SALLE', 'AMPHI'], true)) {
-                return response()->json(['message' => 'Une séance de CM ou TD doit se dérouler dans une salle ou un amphithéâtre.'], 422);
+                && !in_array($salle->type, ['SALLE', 'AMPHI', 'LABO'], true)) {
+                return response()->json(['message' => 'Une séance de CM ou TD doit se dérouler dans une salle, un amphithéâtre ou un laboratoire.'], 422);
             }
-            if ($seance->type_seance === 'TP'
+            if ($salle->type === 'LABO'
                 && !DB::table('acces_labo')
                     ->where('filiere_id', $seance->emploiDuTemps->filiere_id)
                     ->where('salle_id', $salle->id)
@@ -267,8 +272,12 @@ class SeanceController extends Controller
                 return response()->json(['message' => 'Cette filière ne possède pas l’accès à ce laboratoire.'], 422);
             }
 
-            $effectifCible = $seance->groupes->isNotEmpty()
-                ? (int) $seance->groupes->sum('effectif')
+            $groupesCibles = array_key_exists('groupe_ids', $validated)
+                ? DB::table('groupe')->whereIn('id', $validated['groupe_ids'])->get()
+                : $seance->groupes;
+            $groupIdsCibles = $groupesCibles->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $effectifCible = $groupIdsCibles !== []
+                ? (int) DB::table('etudiant_groupe')->whereIn('groupe_id', $groupIdsCibles)->distinct()->count('utilisateur_id')
                 : (int) $seance->promotion->effectif;
             if ($salle->capacite < $effectifCible) {
                 return response()->json([
@@ -279,6 +288,36 @@ class SeanceController extends Controller
                         'message' => 'La salle ne peut pas accueillir l’effectif concerné.',
                     ]],
                 ], 409);
+            }
+        }
+
+        if (array_key_exists('groupe_ids', $validated)) {
+            $seance->loadMissing(['promotion', 'module']);
+            $groupesValides = DB::table('groupe')
+                ->whereIn('id', $validated['groupe_ids'])
+                ->where('promotion_id', $seance->promotion_id)
+                ->when(
+                    $seance->promotion->groupes_tp_fixes,
+                    fn ($query) => $query->whereNull('module_id'),
+                    fn ($query) => $query->where('module_id', $seance->module_id)
+                )
+                ->count();
+            if ($groupesValides !== count(array_unique($validated['groupe_ids']))) {
+                return response()->json(['message' => 'Un ou plusieurs groupes ne correspondent pas à cette promotion ou à ce module.'], 422);
+            }
+            if (!$seance->en_ligne) {
+                $effectifCible = $validated['groupe_ids'] === []
+                    ? $seance->promotion->effectif
+                    : DB::table('etudiant_groupe')
+                        ->whereIn('groupe_id', $validated['groupe_ids'])
+                        ->distinct()
+                        ->count('utilisateur_id');
+                $salleCible = Salle::where('actif', true)->findOrFail(
+                    $validated['salle_id'] ?? $seance->salle_id
+                );
+                if ($salleCible->capacite < $effectifCible) {
+                    return response()->json(['message' => 'La capacité de la salle est inférieure à l’effectif des groupes ciblés.'], 422);
+                }
             }
         }
 
@@ -302,6 +341,9 @@ class SeanceController extends Controller
             ->flatMap(fn (Occupation $occurrence) => NotificationDispatcher::sessionRecipients($occurrence))
             ->unique()
             ->values();
+        $groupeIds = array_key_exists('groupe_ids', $validated)
+            ? array_map('intval', $validated['groupe_ids'])
+            : null;
 
         $resultatTransaction = DB::transaction(function () use (
             $seance,
@@ -312,7 +354,8 @@ class SeanceController extends Controller
             $disponibilitesEnseignant,
             $verifierDisponibilite,
             $destinatairesAvantModification,
-            $user
+            $user,
+            $groupeIds
         ) {
                 $seanceVerrouillee = Occupation::whereKey($seance->id)
                     ->where('type', 'SEANCE')
@@ -321,9 +364,23 @@ class SeanceController extends Controller
                 Promotion::whereKey($seanceVerrouillee->promotion_id)
                     ->lockForUpdate()
                     ->firstOrFail();
+                Module::whereKey($seanceVerrouillee->module_id)->lockForUpdate()->firstOrFail();
 
                 if ($validated['portee'] === 'SEANCE') {
                     $seanceVerrouillee->load('groupes');
+                    $groupesCibles = $groupeIds ?? $seanceVerrouillee->groupes->modelKeys();
+                    $dureeHeures = $nouveauDebut->diffInSeconds($nouvelleFin, false) / 3600;
+                    $module = $seanceVerrouillee->module;
+                    if (GroupVolumeAccounting::remainingForTargets(
+                        $module,
+                        (int) $seanceVerrouillee->promotion_id,
+                        $seanceVerrouillee->type_seance,
+                        $groupesCibles,
+                        [(int) $seanceVerrouillee->id]
+                    ) < $dureeHeures) {
+                        return response()->json(['message' => 'Le volume restant est insuffisant pour au moins un groupe ciblé.'], 422);
+                    }
+
                     if ($verifierDisponibilite && !TeacherAvailability::allows(
                         $disponibilitesEnseignant,
                         $nouveauDebut,
@@ -341,9 +398,28 @@ class SeanceController extends Controller
                         ], 409);
                     }
 
+                    $enseignantId = (int) ($validated['enseignant_id'] ?? $seanceVerrouillee->enseignant_id);
+                    if (ScheduleConflict::teacherExists(
+                        $enseignantId,
+                        $nouveauDebut->toIso8601String(),
+                        $nouvelleFin->toIso8601String(),
+                        [(int) $seanceVerrouillee->id]
+                    )) {
+                        return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
+                    }
+                    $salleId = (int) ($validated['salle_id'] ?? $seanceVerrouillee->salle_id);
+                    if (!$seanceVerrouillee->en_ligne && ScheduleConflict::roomExists(
+                        $salleId,
+                        $nouveauDebut->toIso8601String(),
+                        $nouvelleFin->toIso8601String(),
+                        [(int) $seanceVerrouillee->id]
+                    )) {
+                        return response()->json(['message' => 'La salle est déjà occupée sur ce créneau.'], 409);
+                    }
+
                     if (StudentScheduleConflict::exists(
                         (int) $seanceVerrouillee->promotion_id,
-                        $seanceVerrouillee->groupes->modelKeys(),
+                        $groupesCibles,
                         $nouveauDebut->toIso8601String(),
                         $nouvelleFin->toIso8601String(),
                         (int) $seanceVerrouillee->id
@@ -359,6 +435,9 @@ class SeanceController extends Controller
                     }
 
                     $seanceVerrouillee->update($modifications);
+                    if ($groupeIds !== null) {
+                        $seanceVerrouillee->groupes()->sync($groupeIds);
+                    }
                     if ($seance->emploiDuTemps->statut === 'PUBLIE') {
                         $destinataires = Occupation::with(['groupes', 'emploiDuTemps.filiere'])
                             ->whereKey($seanceVerrouillee->id)
@@ -385,7 +464,7 @@ class SeanceController extends Controller
                     ]);
                 }
 
-                SerieSeance::findOrFail($seanceVerrouillee->serie_id);
+                $serie = SerieSeance::findOrFail($seanceVerrouillee->serie_id);
 
                 // Récupérer et verrouiller les occurrences futures non annulées.
                 $seancesFutures = Occupation::where('type', 'SEANCE')
@@ -420,6 +499,20 @@ class SeanceController extends Controller
 
                 $occurrencesModifiees = [];
                 $idsSerie = $seancesFutures->modelKeys();
+                $seancesFutures->first()->load('groupes');
+                $groupesCibles = $groupeIds ?? $seancesFutures->first()->groupes->modelKeys();
+                $module = $seanceVerrouillee->module;
+                $heuresNouvelles = count($idsSerie) * $nouvelleDuree / 3600;
+                if (GroupVolumeAccounting::remainingForTargets(
+                    $module,
+                    (int) $seanceVerrouillee->promotion_id,
+                    $seanceVerrouillee->type_seance,
+                    $groupesCibles,
+                    $idsSerie
+                ) < $heuresNouvelles) {
+                    return response()->json(['message' => 'Le volume restant est insuffisant pour au moins un groupe ciblé de la série.'], 422);
+                }
+
                 foreach ($seancesFutures as $occurrence) {
 
                     $debutActuel = Carbon::parse(
@@ -457,10 +550,29 @@ class SeanceController extends Controller
                         ], 409);
                     }
 
+                    $enseignantId = (int) ($validated['enseignant_id'] ?? $occurrence->enseignant_id);
+                    if (ScheduleConflict::teacherExists(
+                        $enseignantId,
+                        $debutModifie->toIso8601String(),
+                        $finModifie->toIso8601String(),
+                        $idsSerie
+                    )) {
+                        return response()->json(['message' => 'L’enseignant a déjà une séance sur une occurrence de la série.'], 409);
+                    }
+                    $salleId = (int) ($validated['salle_id'] ?? $occurrence->salle_id);
+                    if (!$occurrence->en_ligne && ScheduleConflict::roomExists(
+                        $salleId,
+                        $debutModifie->toIso8601String(),
+                        $finModifie->toIso8601String(),
+                        $idsSerie
+                    )) {
+                        return response()->json(['message' => 'La salle est déjà occupée sur une occurrence de la série.'], 409);
+                    }
+
                     $occurrence->load('groupes');
                     if (StudentScheduleConflict::exists(
                         (int) $occurrence->promotion_id,
-                        $occurrence->groupes->modelKeys(),
+                        $groupesCibles,
                         $debutModifie->toIso8601String(),
                         $finModifie->toIso8601String(),
                         null,
@@ -481,6 +593,17 @@ class SeanceController extends Controller
 
                 foreach ($occurrencesModifiees as [$occurrence, $donnees]) {
                     $occurrence->update($donnees);
+                    if ($groupeIds !== null) {
+                        $occurrence->groupes()->sync($groupeIds);
+                    }
+                }
+                if ($groupeIds !== null) {
+                    $serie->update([
+                        'groupe_id' => $serie->type_seance === 'TP' && count($groupeIds) === 1
+                            ? $groupeIds[0]
+                            : null,
+                    ]);
+                    $serie->groupes()->sync($groupeIds);
                 }
 
                 if ($seance->emploiDuTemps->statut === 'PUBLIE') {
@@ -573,17 +696,29 @@ class SeanceController extends Controller
             }
         }
 
-        // Les TP ne peuvent pas être organisés en ligne.
-        if ($seance->type_seance === 'TP') {
-            return response()->json([
-                'message' => 'Une séance de TP ne peut pas être organisée en ligne.'
-            ], 422);
-        }
-
         if ($seance->en_ligne) {
             return response()->json([
                 'message' => 'Cette séance est déjà organisée en ligne.'
             ], 422);
+        }
+
+        $seance->loadMissing('enseignant.disponibilites');
+        if (!TeacherAvailability::allows(
+            $seance->enseignant->disponibilites,
+            Carbon::parse($seance->debut),
+            Carbon::parse($seance->fin),
+            $seance->type_seance,
+            true
+        )) {
+            return response()->json(['message' => 'L’enseignant n’est pas disponible en ligne sur ce créneau.'], 422);
+        }
+        if (ScheduleConflict::teacherExists(
+            (int) $seance->enseignant_id,
+            Carbon::parse($seance->debut)->toIso8601String(),
+            Carbon::parse($seance->fin)->toIso8601String(),
+            [(int) $seance->id]
+        )) {
+            return response()->json(['message' => 'L’enseignant a déjà une séance sur ce créneau.'], 409);
         }
 
         $destinataires = NotificationDispatcher::sessionRecipients($seance);

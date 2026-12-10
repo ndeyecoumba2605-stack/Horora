@@ -200,13 +200,82 @@ class SalleController extends Controller
                 'nullable',
                 Rule::in(['SALLE', 'AMPHI', 'LABO']),
             ],
+            'type_seance' => ['nullable', Rule::in(['CM', 'TD', 'TP'])],
+            'filiere_id' => ['required_with:type_seance', 'integer', 'exists:filiere,id'],
+            'promotion_id' => ['required_with:groupe_ids', 'integer', 'exists:promotion,id'],
+            'module_id' => ['required_with:groupe_ids', 'integer', 'exists:module,id'],
+            'groupe_ids' => ['sometimes', 'array'],
+            'groupe_ids.*' => ['integer', 'distinct', 'exists:groupe,id'],
             'accessible_pmr' => 'nullable|boolean',
         ]);
+
+        if (
+            isset($data['filiere_id'])
+            && $request->user()->role === 'RESPONSABLE'
+            && !DB::table('filiere')
+                ->where('id', $data['filiere_id'])
+                ->where('responsable_id', $request->user()->id)
+                ->exists()
+        ) {
+            abort(403, 'Vous ne gérez pas cette filière.');
+        }
 
         $query = Salle::with('equipements')
             ->where('actif', true);
 
-        if (isset($data['effectif'])) {
+        if (isset($data['type_seance'])) {
+            $typesCompatibles = $data['type_seance'] === 'TP'
+                ? ['LABO']
+                : ['SALLE', 'AMPHI', 'LABO'];
+            $query->whereIn('type', $typesCompatibles);
+
+            if (isset($data['filiere_id'])) {
+                $query->where(function ($rooms) use ($data) {
+                    $rooms->where('type', '<>', 'LABO')
+                        ->orWhereExists(function ($access) use ($data) {
+                            $access->select(DB::raw(1))
+                                ->from('acces_labo')
+                                ->whereColumn('acces_labo.salle_id', 'salle.id')
+                                ->where('acces_labo.filiere_id', $data['filiere_id']);
+                        });
+                });
+            }
+        }
+
+        if (!empty($data['groupe_ids'])) {
+            $promotion = DB::table('promotion')
+                ->where('id', $data['promotion_id'])
+                ->where('filiere_id', $data['filiere_id'])
+                ->first();
+            $module = DB::table('module')
+                ->where('id', $data['module_id'])
+                ->where('filiere_id', $data['filiere_id'])
+                ->first();
+            if (!$promotion || !$module) {
+                return response()->json(['message' => 'La promotion ou le module ne correspond pas à cette filière.'], 422);
+            }
+
+            $groupesValides = DB::table('groupe')
+                ->whereIn('id', $data['groupe_ids'])
+                ->where('promotion_id', $promotion->id)
+                ->when(
+                    $promotion->groupes_tp_fixes,
+                    fn ($groups) => $groups->whereNull('module_id'),
+                    fn ($groups) => $groups->where('module_id', $module->id)
+                )
+                ->count();
+            if ($groupesValides !== count($data['groupe_ids'])) {
+                return response()->json(['message' => 'Un ou plusieurs groupes ne correspondent pas à cette promotion ou à ce module.'], 422);
+            }
+
+            $effectifGroupes = DB::table('etudiant_groupe')
+                ->whereIn('groupe_id', $data['groupe_ids'])
+                ->distinct()
+                ->count('utilisateur_id');
+            if ($effectifGroupes > 0) {
+                $query->where('capacite', '>=', $effectifGroupes);
+            }
+        } elseif (isset($data['effectif'])) {
             $query->where('capacite', '>=', $data['effectif']);
         }
 

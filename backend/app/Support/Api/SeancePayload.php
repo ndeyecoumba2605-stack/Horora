@@ -50,6 +50,7 @@ final class SeancePayload
             'salle' => $salle ? [
                 'id' => (int) $salle->id,
                 'numero' => $salle->numero,
+                'type' => $salle->type,
             ] : null,
             'enseignant' => $enseignant ? [
                 'id' => (int) $enseignant->id,
