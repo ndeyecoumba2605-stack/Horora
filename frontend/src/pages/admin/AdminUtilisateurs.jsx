@@ -6,6 +6,7 @@ import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
 import { EmptyState, ErrorState, Loader, PageHeader } from '../../components/ui/States';
 import { ROLE_CONFIG, roleLabel } from '../../config/roles';
+import { downloadErrorMessage, downloadResponse } from '../../services/download';
 
 const VIDE = { prenom: '', nom: '', email: '', mot_de_passe: '', role: 'ENSEIGNANT', matricule: '', promotion_id: '' };
 
@@ -18,6 +19,7 @@ export default function AdminUtilisateurs() {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(VIDE);
+  const [exporting, setExporting] = useState(false);
 
   const { data, loading, error, reload } = useApi(
     () =>
@@ -74,12 +76,34 @@ export default function AdminUtilisateurs() {
     }
   }
 
+  async function exporter() {
+    setExporting(true);
+    try {
+      const response = await api.get('/exports/users.xlsx', {
+        params: {
+          ...(recherche ? { q: recherche } : {}),
+          ...(role ? { role } : {}),
+        },
+        responseType: 'blob',
+      });
+      downloadResponse(response, 'HORORA_Liste_Utilisateurs.xlsx');
+      toast('Export terminé', 'La liste des utilisateurs a été téléchargée.', 'success');
+    } catch (err) {
+      toast('Export impossible', await downloadErrorMessage(err, 'Le téléchargement a échoué.'), 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const users = asList(data);
   const totalPages = data?.total && data?.par_page ? Math.ceil(data.total / data.par_page) : 1;
 
   return (
     <>
       <PageHeader title="Utilisateurs & rôles" subtitle="Chaque rôle n’a accès qu’à son propre espace dans HORORA.">
+        <button type="button" className="btn btn-outline" onClick={exporter} disabled={exporting}>
+          {exporting ? 'Exportation…' : 'Exporter en Excel'}
+        </button>
         <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>+ Créer un compte</button>
       </PageHeader>
 

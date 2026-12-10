@@ -177,6 +177,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErreurValidation'
+  /exports/users.xlsx:
+    get:
+      tags:
+      - users
+      summary: Exporter les utilisateurs au format XLSX
+      description: 'Exporte tous les utilisateurs correspondant aux filtres role et q, sans pagination. Les comptes inactifs sont inclus.'
+      x-roles:
+      - ADMINISTRATEUR
+      parameters:
+      - name: role
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [ADMINISTRATEUR, RESPONSABLE, ENSEIGNANT, ETUDIANT, SCOLARITE]
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 150
+      responses:
+        '200':
+          description: Fichier Excel téléchargeable
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Réservé à l'administrateur
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
   /users/{id}:
     get:
       tags:
@@ -1226,6 +1261,75 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Erreur'
+  /exports/emplois-du-temps/pdf:
+    get:
+      tags:
+      - Emplois du temps
+      summary: Télécharger une grille hebdomadaire d'emploi du temps au format PDF
+      description: 'Les étudiants et enseignants sont déterminés par le jeton authentifié. Le responsable doit préciser un EDT de sa filière et une promotion. L'administrateur doit préciser un EDT. La scolarité ne dispose pas d'une interface de consultation d'EDT dans l'application.'
+      x-roles:
+      - ADMINISTRATEUR
+      - RESPONSABLE
+      - ENSEIGNANT
+      - ETUDIANT
+      parameters:
+      - name: debut
+        in: query
+        required: true
+        description: Début de la semaine (ISO 8601).
+        schema:
+          type: string
+          format: date-time
+      - name: fin
+        in: query
+        required: true
+        description: Fin exclusive du lundi suivant (ISO 8601), exactement sept jours après debut.
+        schema:
+          type: string
+          format: date-time
+      - name: edt_id
+        in: query
+        required: false
+        description: Obligatoire pour ADMINISTRATEUR et RESPONSABLE.
+        schema:
+          type: integer
+      - name: promotion_id
+        in: query
+        required: false
+        description: Obligatoire pour RESPONSABLE; facultatif pour ADMINISTRATEUR.
+        schema:
+          type: integer
+      - name: groupe_id
+        in: query
+        required: false
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Fichier PDF téléchargeable
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Accès non autorisé au planning demandé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '404':
+          description: EDT, promotion ou groupe introuvable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erreur'
+        '422':
+          description: Paramètres invalides ou périmètre incohérent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErreurValidation'
   /emplois-du-temps:
     get:
       tags:

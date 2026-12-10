@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\CalendrierController;
 use App\Http\Controllers\Api\V1\DemandeController;
 use App\Http\Controllers\Api\V1\DisponibiliteController;
 use App\Http\Controllers\Api\V1\EmploiDuTempsController;
+use App\Http\Controllers\Api\V1\EmploiDuTempsPdfController;
 use App\Http\Controllers\Api\V1\EnseignantController;
 use App\Http\Controllers\Api\V1\EquipementController;
 use App\Http\Controllers\Api\V1\FiliereController;
@@ -28,6 +29,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('auth/me', [AuthController::class, 'me']);
 
     Route::get('users', [UserController::class, 'index']);
+    Route::get('exports/users.xlsx', [UserController::class, 'export']);
     Route::post('users', [UserController::class, 'store']);
     Route::get('users/{user}', [UserController::class, 'show']);
     Route::patch('users/{user}', [UserController::class, 'update']);
@@ -65,6 +67,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('disponibilites/{disponibilite}', [DisponibiliteController::class, 'destroy']);
 
     Route::get('emplois-du-temps', [EmploiDuTempsController::class, 'index']);
+    Route::get('exports/emplois-du-temps/pdf', EmploiDuTempsPdfController::class);
     Route::post('emplois-du-temps', [EmploiDuTempsController::class, 'store']);
     Route::get('emplois-du-temps/{id}', [EmploiDuTempsController::class, 'show']);
     Route::delete('emplois-du-temps/{id}', [EmploiDuTempsController::class, 'destroy']);

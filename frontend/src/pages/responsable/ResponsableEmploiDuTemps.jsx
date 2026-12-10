@@ -10,8 +10,9 @@ import WeekNav from '../../components/ui/WeekNav';
 import NouvelleSeanceModal from './NouvelleSeanceModal';
 import NouvelEdtModal from './NouvelEdtModal';
 import { useAuth } from '../../context/AuthContext';
-import { CRENEAUX, JOURS, formatDate, formatPlage, libelleSemaine, lundiDepuis, startOfWeek } from '../../utils/dates';
+import { CRENEAUX, JOURS, formatDate, formatPlage, libelleSemaine, lundiDepuis, startOfWeek, weekRange } from '../../utils/dates';
 import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
+import { downloadErrorMessage, downloadResponse } from '../../services/download';
 
 const nomComplet = (u) => (u ? [u.prenom, u.nom].filter(Boolean).join(' ') : '—');
 
@@ -37,6 +38,7 @@ export default function ResponsableEmploiDuTemps() {
   const [ensFiltre, setEnsFiltre] = useState('');
   const [nouvelle, setNouvelle] = useState(null); // { date, creneau }
   const [detail, setDetail] = useState(null);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Données de base : mes emplois du temps, salles, enseignants.
   const base = useApi(async () => {
@@ -182,6 +184,26 @@ export default function ResponsableEmploiDuTemps() {
     }
   }
 
+  async function telechargerPdf() {
+    setExportingPdf(true);
+    try {
+      const response = await api.get('/exports/emplois-du-temps/pdf', {
+        params: {
+          ...weekRange(weekStart),
+          edt_id: e.id,
+          promotion_id: Number(promotionId),
+        },
+        responseType: 'blob',
+      });
+      downloadResponse(response, 'HORORA_Emploi_du_temps.pdf');
+      toast('Téléchargement prêt', 'L’emploi du temps a été exporté en PDF.', 'success');
+    } catch (err) {
+      toast('Export PDF impossible', await downloadErrorMessage(err, 'Le téléchargement a échoué.'), 'error');
+    } finally {
+      setExportingPdf(false);
+    }
+  }
+
   async function actionSeance(s, action) {
     try {
       await api.post(`/seances/${s.id}/${action}`);
@@ -226,6 +248,14 @@ export default function ResponsableEmploiDuTemps() {
             {(promotions.data || []).map((p) => <option key={p.id} value={p.id}>{p.nom} ({p.effectif} ét.)</option>)}
           </select>
           <button type="button" className="btn btn-outline" onClick={() => setCreationOpen(true)}>+ Nouvel emploi du temps</button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={telechargerPdf}
+            disabled={exportingPdf || !e || !promotionId}
+          >
+            {exportingPdf ? 'Génération…' : 'Télécharger PDF'}
+          </button>
           {e && <Link to={`/responsable/reconduire?edt=${e.id}`} className="btn btn-soft">Reconduire</Link>}
           {e?.statut === 'BROUILLON' && (
             <button type="button" className="btn btn-danger-soft" onClick={() => setSuppressionOpen(true)}>

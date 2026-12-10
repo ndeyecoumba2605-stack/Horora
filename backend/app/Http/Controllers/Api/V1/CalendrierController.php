@@ -165,6 +165,7 @@ class CalendrierController extends Controller
             ->where('fin', '>', $validated['debut']);
 
         if ($user->role === 'ETUDIANT') {
+            $query->whereHas('emploiDuTemps', fn (Builder $edt) => $edt->where('statut', 'PUBLIE'));
             $groupeIds = $user->groupes()->pluck('groupe.id');
             if (isset($validated['groupe_id'])) {
                 $groupeIds = $groupeIds->intersect([(int) $validated['groupe_id']]);
@@ -231,6 +232,10 @@ class CalendrierController extends Controller
                     });
                 }
             });
+
+        if ($user->role === 'ETUDIANT') {
+            $query->whereHas('emploiDuTemps', fn (Builder $edt) => $edt->where('statut', 'PUBLIE'));
+        }
 
         return response()->json($this->calendrier($query), 200);
     }

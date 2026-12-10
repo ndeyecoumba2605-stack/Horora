@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Autorisation;
+use App\Exports\UsersExport;
 use App\Support\Api\UserPayload;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Validation\Rule;
 
 class UserController extends Controller
@@ -38,6 +41,29 @@ class UserController extends Controller
         return null;
     }
 
+    private function appliquerFiltres(Builder $query, array $filters): Builder
+    {
+        if (isset($filters['role'])) {
+            $query->where('role', $filters['role']);
+        }
+
+        if (array_key_exists('actif', $filters)) {
+            $query->where('actif', $filters['actif']);
+        }
+
+        if (isset($filters['q'])) {
+            $terme = $filters['q'];
+            $query->where(function (Builder $q) use ($terme) {
+                foreach (['nom', 'prenom', 'email', 'matricule'] as $colonne) {
+                    $methode = $colonne === 'nom' ? 'whereRaw' : 'orWhereRaw';
+                    $q->{$methode}("LOWER({$colonne}) LIKE LOWER(?)", ["%{$terme}%"]);
+                }
+            });
+        }
+
+        return $query;
+    }
+
     /**
      * Lister les utilisateurs.
      */
@@ -54,26 +80,10 @@ class UserController extends Controller
             'page' => ['sometimes', 'integer', 'min:1'],
         ]);
 
-        $query = User::query()
-            ->with(['promotion', 'groupes', 'autorisations']);
-
-        if (isset($filters['role'])) {
-            $query->where('role', $filters['role']);
-        }
-
-        if (array_key_exists('actif', $filters)) {
-            $query->where('actif', $filters['actif']);
-        }
-
-        if (isset($filters['q'])) {
-            $terme = $filters['q'];
-            $query->where(function ($q) use ($terme) {
-                $q->where('nom', 'ILIKE', "%{$terme}%")
-                    ->orWhere('prenom', 'ILIKE', "%{$terme}%")
-                    ->orWhere('email', 'ILIKE', "%{$terme}%")
-                    ->orWhere('matricule', 'ILIKE', "%{$terme}%");
-            });
-        }
+        $query = $this->appliquerFiltres(
+            User::query()->with(['promotion', 'groupes', 'autorisations']),
+            $filters
+        );
 
         $users = $query->orderBy('nom')->paginate(
             20,
@@ -90,6 +100,41 @@ class UserController extends Controller
             'par_page' => $users->perPage(),
             'total' => $users->total(),
         ]);
+    }
+
+    public function export(Request $request)
+    {
+        if ($response = $this->refuserSiNonAdmin($request)) {
+            return $response;
+        }
+
+        $filters = $request->validate([
+            'role' => ['sometimes', Rule::in(self::ROLES_AUTORISES)],
+            'q' => ['sometimes', 'string', 'max:150'],
+        ]);
+        $generatedAt = now();
+        $query = $this->appliquerFiltres(
+            User::query()
+                ->select([
+                    'id',
+                    'nom',
+                    'prenom',
+                    'email',
+                    'role',
+                    'matricule',
+                    'est_chef_departement',
+                    'promotion_id',
+                    'actif',
+                    'created_at',
+                ])
+                ->with(['promotion.filiere', 'groupes', 'filieresResponsable']),
+            $filters
+        )->orderBy('nom');
+
+        return Excel::download(
+            new UsersExport($query, $generatedAt),
+            'HORORA_Liste_Utilisateurs_' . $generatedAt->format('Y-m-d') . '.xlsx'
+        );
     }
 
     /**

@@ -76,6 +76,11 @@ class User extends Authenticatable
         return $this->belongsTo(Promotion::class, 'promotion_id');
     }
 
+    public function filieresResponsable(): HasMany
+    {
+        return $this->hasMany(Filiere::class, 'responsable_id');
+    }
+
     public function groupes()
     {
         return $this->belongsToMany(
