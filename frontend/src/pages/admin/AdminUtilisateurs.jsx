@@ -38,8 +38,26 @@ export default function AdminUtilisateurs() {
 
   async function changerRole(u, nouveau) {
     try {
-      await api.put(`/users/${u.id}/role`, { role: nouveau });
+      const body = { role: nouveau };
+      if (nouveau === 'ETUDIANT' && u.promotion_id) {
+        body.promotion_id = u.promotion_id;
+      }
+      await api.put(`/users/${u.id}/role`, body);
       toast('Rôle modifié', `${[u.prenom, u.nom].filter(Boolean).join(' ')} → ${roleLabel(nouveau)}`, 'success');
+      reload();
+    } catch (e) {
+      toast('Modification refusée', apiErrorMessage(e), 'error');
+      reload();
+    }
+  }
+
+  async function changerPromotion(u, promotionId) {
+    try {
+      await api.patch(`/users/${u.id}`, {
+        role: 'ETUDIANT',
+        promotion_id: promotionId ? Number(promotionId) : null,
+      });
+      toast('Promotion modifiée', `${[u.prenom, u.nom].filter(Boolean).join(' ')}`, 'success');
       reload();
     } catch (e) {
       toast('Modification refusée', apiErrorMessage(e), 'error');
@@ -132,6 +150,19 @@ export default function AdminUtilisateurs() {
                 <select className="select select-auto" value={u.role} disabled={u.id === moi.id} onChange={(e) => changerRole(u, e.target.value)}>
                   {Object.entries(ROLE_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                 </select>
+                {u.role === 'ETUDIANT' && (
+                  <select
+                    className="select select-auto"
+                    value={u.promotion_id || ''}
+                    onChange={(e) => changerPromotion(u, e.target.value)}
+                    title="Promotion de l’étudiant"
+                  >
+                    <option value="">Choisir une promotion…</option>
+                    {(promotions.data || []).map((p) => (
+                      <option key={p.id} value={p.id}>{p.filiere} — {p.nom}</option>
+                    ))}
+                  </select>
+                )}
                 <button type="button" className="btn btn-outline" disabled={u.id === moi.id} onClick={() => basculerActif(u)}>
                   {u.actif ? 'Désactiver' : 'Activer'}
                 </button>

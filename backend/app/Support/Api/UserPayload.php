@@ -31,6 +31,12 @@ final class UserPayload
         }
         if ($user->promotion_id !== null) {
             $payload['promotion_id'] = (int) $user->promotion_id;
+            $promotion = $user->relationLoaded('promotion')
+                ? $user->promotion
+                : $user->promotion()->with('filiere')->first();
+            if ($promotion) {
+                $payload['filiere_id'] = (int) $promotion->filiere_id;
+            }
         }
         if ($includeAutorisations) {
             $autorisations = $user->relationLoaded('autorisations')

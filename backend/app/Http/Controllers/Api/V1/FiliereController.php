@@ -37,10 +37,41 @@ class FiliereController extends Controller
             'ETUDIANT'
         ]);
 
-        $filieres = Filiere::orderBy('nom')
-            ->get();
+        $user = $request->user();
+        $filieres = Filiere::query();
+
+        if ($user->role === 'RESPONSABLE') {
+            $filieres->where('responsable_id', $user->id);
+        } elseif ($user->role === 'ETUDIANT') {
+            $promotion = Promotion::whereKey($user->promotion_id)->first();
+            abort_if(!$promotion, 422, 'Aucune promotion n’est affectée à cet étudiant.');
+            $filieres->whereKey($promotion->filiere_id);
+        }
+
+        $filieres = $filieres->orderBy('nom')->get();
 
         return response()->json($filieres, 200);
+    }
+
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $this->verifierRole($request, ['ADMINISTRATEUR']);
+
+        $filiere = Filiere::findOrFail($id);
+        $data = $request->validate([
+            'code' => ['sometimes', 'required', 'string', 'max:20', Rule::unique('filiere', 'code')->ignore($filiere->id)],
+            'nom' => ['sometimes', 'required', 'string', 'max:150'],
+            'responsable_id' => [
+                'sometimes',
+                'required',
+                'integer',
+                Rule::exists('utilisateur', 'id')->where('role', 'RESPONSABLE'),
+            ],
+        ]);
+
+        $filiere->update($data);
+
+        return response()->json($filiere->fresh(), 200);
     }
 
     // 2. Créer une filière
@@ -183,6 +214,15 @@ class FiliereController extends Controller
             && (int) $filiere->responsable_id !== (int) $user->id
         ) {
             abort(403, 'Vous ne gérez pas cette filière.');
+        }
+
+        if ($user->role === 'ETUDIANT') {
+            abort_if(
+                !$user->promotion_id
+                || (int) Promotion::whereKey($user->promotion_id)->value('filiere_id') !== (int) $filiere->id,
+                403,
+                'Vous ne pouvez consulter que les promotions de votre filière.'
+            );
         }
 
         return response()->json($filiere->promotions, 200);

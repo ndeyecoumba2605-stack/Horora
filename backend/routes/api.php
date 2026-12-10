@@ -52,6 +52,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('filieres', [FiliereController::class, 'index']);
     Route::post('filieres', [FiliereController::class, 'store']);
+    Route::patch('filieres/{id}', [FiliereController::class, 'update']);
     Route::get('filieres/{id}/modules', [FiliereController::class, 'modules']);
     Route::post('filieres/{id}/modules', [FiliereController::class, 'ajouterModule']);
     Route::put('filieres/{id}/labos', [FiliereController::class, 'autoriserLabos']);

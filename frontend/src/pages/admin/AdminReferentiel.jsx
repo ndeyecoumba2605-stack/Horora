@@ -13,6 +13,7 @@ export default function AdminReferentiel() {
   const [form, setForm] = useState({ code: '', nom: '', responsable_id: '' });
 
   const responsables = useApi(() => api.get('/users', { params: { role: 'RESPONSABLE' } }).then((r) => asList(r.data)));
+  const filieres = useApi(() => api.get('/filieres').then((r) => asList(r.data)));
 
   async function creerFiliere(e) {
     e.preventDefault();
@@ -27,12 +28,45 @@ export default function AdminReferentiel() {
     }
   }
 
+  async function changerResponsable(filiereId, responsableId) {
+    try {
+      await api.patch(`/filieres/${filiereId}`, { responsable_id: Number(responsableId) });
+      toast('Responsable affecté', 'La filière a été mise à jour.', 'success');
+      filieres.reload();
+      setCle((k) => k + 1);
+    } catch (err) {
+      toast('Modification impossible', apiErrorMessage(err), 'error');
+    }
+  }
+
   return (
     <>
       <PageHeader title="Référentiel académique & volumes CM / TD / TP" subtitle="Filières, promotions et modules de l’établissement.">
         <button type="button" className="btn btn-success" onClick={() => setOpen(true)}>+ Nouvelle filière</button>
       </PageHeader>
       <ModulesParFiliere key={cle} />
+
+      {filieres.data?.length > 0 && (
+        <div className="card card-flush" style={{ marginBottom: 16 }}>
+          {(filieres.data || []).map((filiere) => (
+            <div key={filiere.id} className="list-row">
+              <div>
+                <strong>{filiere.code ? `${filiere.code} — ` : ''}{filiere.nom}</strong>
+              </div>
+              <select
+                className="select select-auto"
+                value={filiere.responsable_id || ''}
+                onChange={(e) => changerResponsable(filiere.id, e.target.value)}
+              >
+                <option value="">Choisir un responsable…</option>
+                {(responsables.data || []).map((u) => (
+                  <option key={u.id} value={u.id}>{[u.prenom, u.nom].filter(Boolean).join(' ')}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
 
       <Modal open={open} onClose={() => setOpen(false)} title="Nouvelle filière">
         <form className="form" onSubmit={creerFiliere}>

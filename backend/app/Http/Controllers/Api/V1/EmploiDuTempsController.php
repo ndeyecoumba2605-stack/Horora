@@ -55,6 +55,10 @@ class EmploiDuTempsController extends Controller
             $query->whereHas('filiere', function ($q) use ($user) {
                 $q->where('responsable_id', $user->id);
             });
+        } elseif ($user->role === 'ETUDIANT') {
+            $promotion = Promotion::with('filiere')->find($user->promotion_id);
+            abort_if(!$promotion, 422, 'Aucune promotion n’est affectée à cet étudiant.');
+            $query->where('filiere_id', $promotion->filiere_id);
         }
         return response()->json($query->orderByDesc('created_at')->get());
     }
@@ -112,6 +116,15 @@ class EmploiDuTempsController extends Controller
         }
         if ($user->role === 'RESPONSABLE' && $emploi->filiere->responsable_id != $user->id) {
             return response()->json(['message' => 'Vous ne pouvez pas consulter cet emploi du temps.'], 403);
+        }
+        if ($user->role === 'ETUDIANT') {
+            $promotion = Promotion::find($user->promotion_id);
+            abort_if(
+                !$promotion
+                || (int) $promotion->filiere_id !== (int) $emploi->filiere_id,
+                403,
+                'Cet emploi du temps ne correspond pas à votre filière.'
+            );
         }
         $payload = $emploi->only([
             'id',

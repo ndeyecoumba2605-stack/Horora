@@ -178,6 +178,13 @@ class UserController extends Controller
             ], 422);
         }
 
+        if ($data['role'] === 'ETUDIANT' && empty($data['promotion_id'])) {
+            return response()->json([
+                'message' => 'Tout étudiant doit être affecté à une promotion.',
+                'code' => 'PROMOTION_ETUDIANT_REQUISE',
+            ], 422);
+        }
+
         if (
             $data['role'] !== 'RESPONSABLE'
             && ($data['est_chef_departement'] ?? false)
@@ -292,6 +299,13 @@ class UserController extends Controller
             ? ($data['promotion_id'] === null ? null : (int) $data['promotion_id'])
             : ($user->promotion_id === null ? null : (int) $user->promotion_id);
 
+        if ($roleFinal === 'ETUDIANT' && $promotionFinale === null) {
+            return response()->json([
+                'message' => 'Tout étudiant doit être affecté à une promotion.',
+                'code' => 'PROMOTION_ETUDIANT_REQUISE',
+            ], 422);
+        }
+
         $user = DB::transaction(function () use ($data, $user, $roleFinal, $promotionFinale) {
             $promotionChangee = $promotionFinale !== (
                 $user->promotion_id === null ? null : (int) $user->promotion_id
@@ -360,6 +374,7 @@ class UserController extends Controller
 
         $data = $request->validate([
             'role' => ['required', Rule::in(self::ROLES_AUTORISES)],
+            'promotion_id' => ['sometimes', 'nullable', 'integer', 'exists:promotion,id'],
         ]);
 
         if (
@@ -372,7 +387,18 @@ class UserController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($user, $data) {
+        $promotionFinale = array_key_exists('promotion_id', $data)
+            ? ($data['promotion_id'] === null ? null : (int) $data['promotion_id'])
+            : ($user->promotion_id === null ? null : (int) $user->promotion_id);
+
+        if ($data['role'] === 'ETUDIANT' && $promotionFinale === null) {
+            return response()->json([
+                'message' => 'Affectez une promotion avant de définir cet utilisateur comme étudiant.',
+                'code' => 'PROMOTION_ETUDIANT_REQUISE',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($user, $data, $promotionFinale) {
 
             $user->role = $data['role'];
 
@@ -380,6 +406,14 @@ class UserController extends Controller
                 $user->matricule = null;
                 $user->promotion_id = null;
                 $user->groupes()->detach();
+            } elseif (array_key_exists('promotion_id', $data)) {
+                $promotionChangee = $promotionFinale !== (
+                    $user->promotion_id === null ? null : (int) $user->promotion_id
+                );
+                $user->promotion_id = $promotionFinale;
+                if ($promotionChangee) {
+                    $user->groupes()->detach();
+                }
             }
 
             if ($data['role'] !== 'RESPONSABLE') {
