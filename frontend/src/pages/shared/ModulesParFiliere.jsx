@@ -98,6 +98,7 @@ export default function ModulesParFiliere({ onlyMine = false }) {
               module={m}
               badge={`Module n° ${m.id}`}
               editable={onlyMine && user.role === 'RESPONSABLE'}
+              moduleEditable={user.role === 'ADMINISTRATEUR' || (onlyMine && user.role === 'RESPONSABLE')}
               onSaved={modules.reload}
             />
           ))}

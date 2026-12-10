@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import api, { apiErrorMessage } from '../../services/api';
 import { useToast } from './Toast';
 
-function VolumeBlock({ label, hint, total, restant }) {
+function VolumeBlock({ label, hint, total, heuresProgrammees, restant }) {
   if (!total) return null;
-  const programme = Math.max(0, total - (restant ?? total));
+  const programmePlanifie = Math.max(0, Number(heuresProgrammees ?? 0));
+  const restantReel = Math.max(0, Number(restant ?? total));
+  const programme = Math.min(total, programmePlanifie);
   const pct = Math.min(100, Math.round((programme / total) * 100));
-  const full = programme >= total;
+  const full = programme >= total && restantReel <= 0;
   return (
     <div className="vol-box">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, marginBottom: 6, gap: 8 }}>
@@ -17,7 +19,7 @@ function VolumeBlock({ label, hint, total, restant }) {
       </div>
       <div className="progress-track"><div className={`progress-fill ${full ? 'full' : ''}`} style={{ width: `${pct}%` }} /></div>
       <div style={{ fontSize: 11, color: '#475569', marginTop: 6 }}>
-        Restant à planifier : <strong>{Math.max(0, restant ?? total)} h</strong>
+        Restant à planifier : <strong>{restantReel} h</strong>
       </div>
       {full && <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', marginTop: 4 }}>Volume horaire {label} atteint.</p>}
     </div>
@@ -25,10 +27,19 @@ function VolumeBlock({ label, hint, total, restant }) {
 }
 
 // Carte module avec volumes CM / TD / TP séparés (données de ModulePayload).
-export default function ModuleVolumeCard({ module, badge, editable = false, onSaved }) {
+export default function ModuleVolumeCard({ module, badge, editable = false, moduleEditable = false, onSaved }) {
   const toast = useToast();
   const [volumes, setVolumes] = useState({});
+  const [editingModule, setEditingModule] = useState(false);
+  const [moduleDraft, setModuleDraft] = useState({
+    intitule: module.intitule || '',
+    volume_cm: module.volume_cm || 0,
+    volume_td: module.volume_td || 0,
+    volume_tp: module.volume_tp || 0,
+    duree_seance: module.duree_seance || 1,
+  });
   const r = module.heures_restantes || {};
+  const p = module.heures_programmees || {};
   const total = (module.volume_cm || 0) + (module.volume_td || 0) + (module.volume_tp || 0);
 
   useEffect(() => {
@@ -40,7 +51,32 @@ export default function ModuleVolumeCard({ module, badge, editable = false, onSa
         volume_tp: group.volume_tp_prevu,
       },
     ])));
-  }, [module.volumes_par_groupe]);
+    setModuleDraft({
+      intitule: module.intitule || '',
+      volume_cm: module.volume_cm || 0,
+      volume_td: module.volume_td || 0,
+      volume_tp: module.volume_tp || 0,
+      duree_seance: module.duree_seance || 1,
+    });
+  }, [module]);
+
+  async function enregistrerModule(event) {
+    event.preventDefault();
+    try {
+      await api.patch(`/modules/${module.id}`, {
+        intitule: moduleDraft.intitule,
+        volume_cm: Number(moduleDraft.volume_cm),
+        volume_td: Number(moduleDraft.volume_td),
+        volume_tp: Number(moduleDraft.volume_tp),
+        duree_seance: Number(moduleDraft.duree_seance),
+      });
+      toast('Module modifié', moduleDraft.intitule, 'success');
+      setEditingModule(false);
+      onSaved?.();
+    } catch (error) {
+      toast('Modification impossible', apiErrorMessage(error), 'error');
+    }
+  }
 
   async function enregistrerVolumes(event, groupId) {
     event.preventDefault();
@@ -62,11 +98,42 @@ export default function ModuleVolumeCard({ module, badge, editable = false, onSa
           <h3 style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>{module.intitule}</h3>
           <p style={{ fontSize: 12, color: 'var(--muted)' }}>Durée d’une séance : <strong>{module.duree_seance} h</strong></p>
         </div>
-        <span className="badge badge-neutral">Total : {total} h</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span className="badge badge-neutral">Total : {total} h</span>
+          {moduleEditable && (
+            <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditingModule((value) => !value)}>
+              {editingModule ? 'Fermer' : 'Modifier'}
+            </button>
+          )}
+        </div>
       </div>
-      <VolumeBlock label="CM" hint="Par groupe" total={module.volume_cm} restant={r.cm} />
-      <VolumeBlock label="TD" hint="Par groupe" total={module.volume_td} restant={r.td} />
-      <VolumeBlock label="TP" hint="Par groupe" total={module.volume_tp} restant={r.tp} />
+      {editingModule && (
+        <form className="form" onSubmit={enregistrerModule}>
+          <div><label className="label">Intitulé</label><input className="input" required value={moduleDraft.intitule} onChange={(event) => setModuleDraft({ ...moduleDraft, intitule: event.target.value })} /></div>
+          <div className="grid-4">
+            {[['volume_cm', 'Volume CM (h)'], ['volume_td', 'Volume TD (h)'], ['volume_tp', 'Volume TP (h)'], ['duree_seance', 'Durée séance (h)']].map(([key, label]) => (
+              <div key={key}>
+                <label className="label">{label}</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={key === 'duree_seance' ? 1 : 0}
+                  required
+                  value={moduleDraft[key]}
+                  onChange={(event) => setModuleDraft({ ...moduleDraft, [key]: event.target.value })}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="form-actions" style={{ marginTop: 0 }}>
+            <button type="button" className="btn btn-outline" onClick={() => setEditingModule(false)}>Annuler</button>
+            <button type="submit" className="btn btn-primary">Enregistrer les modifications</button>
+          </div>
+        </form>
+      )}
+      <VolumeBlock label="CM" hint="Par groupe" total={module.volume_cm} heuresProgrammees={p.cm} restant={r.cm} />
+      <VolumeBlock label="TD" hint="Par groupe" total={module.volume_td} heuresProgrammees={p.td} restant={r.td} />
+      <VolumeBlock label="TP" hint="Par groupe" total={module.volume_tp} heuresProgrammees={p.tp} restant={r.tp} />
       {(module.volumes_par_groupe || []).map((group) => {
         const draft = volumes[group.groupe_id] || {};
         return (
