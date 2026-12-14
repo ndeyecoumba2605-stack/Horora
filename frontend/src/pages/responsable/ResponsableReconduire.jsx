@@ -112,10 +112,22 @@ export default function ResponsableReconduire() {
           };
           if (s.groupe_ids?.length) corps.groupe_ids = s.groupe_ids;
           try {
-            await api.post(`/emplois-du-temps/${cible.edt.id}/seances`, corps);
-            semaine.seances.push({ source: s, debut: corps.debut, fin: corps.fin, ok: true });
+            const { data: creee } = await api.post(`/emplois-du-temps/${cible.edt.id}/seances`, corps);
+            // Sans disponibilité déclarée ce jour-là, la séance part en proposition à l'enseignant.
+            const enAttente = Boolean(creee?.proposition) || creee?.statut === 'EN_ATTENTE';
+            semaine.seances.push({ source: s, debut: corps.debut, fin: corps.fin, ok: true, enAttente });
           } catch (err) {
-            semaine.seances.push({ source: s, debut: corps.debut, fin: corps.fin, ok: false, message: apiErrorMessage(err) });
+            const nonHabilite = err?.response?.data?.code === 'ENSEIGNANT_NON_HABILITE';
+            semaine.seances.push({
+              source: s,
+              debut: corps.debut,
+              fin: corps.fin,
+              ok: false,
+              nonHabilite,
+              message: nonHabilite
+                ? `Refusée : enseignant non habilité. ${apiErrorMessage(err)} Rattachez-le au module ou changez d’enseignant.`
+                : apiErrorMessage(err),
+            });
           }
         }
       }
@@ -123,9 +135,15 @@ export default function ResponsableReconduire() {
       setResultats([...bilan]);
     }
     setEnCours(false);
-    const ok = bilan.reduce((n, w) => n + w.seances.filter((x) => x.ok).length, 0);
-    const total = bilan.length * seancesSource.length;
-    toast('Reconduction terminée', `${ok} séance(s) reconduite(s) sur ${total}. Vérifiez puis publiez chaque brouillon.`, ok === total ? 'success' : 'warning');
+    const toutes = bilan.flatMap((w) => w.seances);
+    const confirmees = toutes.filter((x) => x.ok && !x.enAttente).length;
+    const enAttente = toutes.filter((x) => x.enAttente).length;
+    const refusees = toutes.filter((x) => !x.ok).length;
+    toast(
+      'Reconduction terminée',
+      `${confirmees} confirmée(s), ${enAttente} en attente de l’enseignant, ${refusees} refusée(s). Vérifiez puis publiez chaque brouillon.`,
+      refusees || enAttente ? 'warning' : 'success',
+    );
     base.reload();
   }
 
@@ -200,6 +218,22 @@ export default function ResponsableReconduire() {
         </div>
       )}
 
+      {resultats && (() => {
+        const toutes = resultats.flatMap((w) => w.seances);
+        const enAttente = toutes.filter((x) => x.enAttente).length;
+        const refusees = toutes.filter((x) => !x.ok).length;
+        const nonHabilites = toutes.filter((x) => x.nonHabilite).length;
+        return (
+          <div className="card row" style={{ padding: 14, gap: 8 }}>
+            <strong style={{ fontSize: 13 }}>Bilan :</strong>
+            <span className="badge badge-success">{toutes.length - enAttente - refusees} confirmée(s)</span>
+            <span className="badge badge-warning">{enAttente} en attente</span>
+            <span className="badge badge-accent">{refusees} refusée(s){nonHabilites ? `, dont ${nonHabilites} enseignant non habilité` : ''}</span>
+            {enAttente > 0 && <span className="page-sub">Les séances en attente bloquent la publication jusqu’à la réponse de l’enseignant.</span>}
+          </div>
+        );
+      })()}
+
       {resultats && resultats.map((w) => (
         <div key={toISODate(w.lundi)} className="card card-flush">
           <div className="list-row" style={{ background: 'var(--bg-light)' }}>
@@ -218,8 +252,11 @@ export default function ResponsableReconduire() {
                   {JOURS[dayIndex(r.debut)]} {formatDate(r.debut)} • {formatPlage(r.debut, r.fin)} • {r.source.type_seance}
                 </p>
                 {!r.ok && <p style={{ fontSize: 12, color: 'var(--accent)', marginTop: 2 }}>{r.message}</p>}
+                {r.enAttente && <p style={{ fontSize: 12, color: '#926000', marginTop: 2 }}>Aucune disponibilité déclarée : proposition envoyée à l’enseignant pour confirmation.</p>}
               </div>
-              <span className={`badge ${r.ok ? 'badge-success' : 'badge-accent'}`}>{r.ok ? 'Reconduite' : 'À réviser'}</span>
+              <span className={`badge ${!r.ok ? 'badge-accent' : r.enAttente ? 'badge-warning' : 'badge-success'}`}>
+                {!r.ok ? (r.nonHabilite ? 'Refusée (non habilité)' : 'Refusée') : r.enAttente ? 'En attente' : 'Reconduite'}
+              </span>
             </div>
           ))}
         </div>
