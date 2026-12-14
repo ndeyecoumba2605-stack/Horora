@@ -9,6 +9,11 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // Base neuve : schema.sql contient déjà ces évolutions.
+        if (Schema::hasTable('module_groupe_volume')) {
+            return;
+        }
+
         if (DB::connection()->getDriverName() !== 'pgsql') {
             throw new RuntimeException('Cette migration métier doit être exécutée sur PostgreSQL.');
         }

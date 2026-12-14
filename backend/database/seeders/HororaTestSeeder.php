@@ -32,6 +32,13 @@ class HororaTestSeeder extends Seeder
             throw new RuntimeException('HororaTestSeeder ne peut pas être exécuté en production.');
         }
 
+        // Données déjà présentes : on ne les écrase pas.
+        if (Filiere::where('code', 'INFO-TEST')->exists()) {
+            $this->command?->info('Données de démonstration déjà présentes.');
+
+            return;
+        }
+
         DB::transaction(function (): void {
             $administrateur = User::where('role', 'ADMINISTRATEUR')
                 ->orderBy('id')
