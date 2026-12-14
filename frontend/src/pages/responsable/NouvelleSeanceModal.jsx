@@ -1,4 +1,6 @@
+```jsx
 import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api, { apiErrorMessage, asList } from '../../services/api';
 import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
@@ -16,12 +18,12 @@ const TYPES = [
  * volumes CM/TD/TP, disponibilité et modalité de l'enseignant, salles libres.
  * Les conflits définitifs (salle, enseignant, étudiants) sont vérifiés par l'API (409).
  */
-export default function NouvelleSeanceModal({ edt, promotion, date, creneau, modules, enseignants, groupes, enseignantParDefaut, dispos, onClose, onCreated }) {
+export default function NouvelleSeanceModal({ edt, promotion, date, creneau, modules, groupes, enseignantParDefaut, dispos, onClose, onCreated }) {
   const toast = useToast();
   const [form, setForm] = useState({
     module_id: modules[0] ? String(modules[0].id) : '',
     type_seance: 'CM',
-    enseignant_id: enseignantParDefaut || (enseignants[0] ? String(enseignants[0].id) : ''),
+    enseignant_id: enseignantParDefaut || '',
     modalite: 'PRESENTIEL',
     salle_id: '',
     groupe_ids: [],
@@ -31,6 +33,10 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
   const [erreurs, setErreurs] = useState([]);
   const [envoi, setEnvoi] = useState(false);
   const [serieHebdomadaire, setSerieHebdomadaire] = useState(false);
+  // Enseignants habilités pour le module et le type choisis (null = chargement).
+  const [habilites, setHabilites] = useState(null);
+  const [erreurHabilites, setErreurHabilites] = useState('');
+  const [versionHabilites, setVersionHabilites] = useState(0);
 
   const module = modules.find((m) => String(m.id) === form.module_id);
   const groupesCompatibles = useMemo(
@@ -67,6 +73,38 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
     setForm((f) => ({ ...f, groupe_ids: [] }));
   }, [form.module_id]);
 
+  // Seuls les enseignants rattachés au module pour ce type de séance sont proposés.
+  useEffect(() => {
+    if (!form.module_id) {
+      setHabilites([]);
+      return undefined;
+    }
+    let actif = true;
+    setHabilites(null);
+    setErreurHabilites('');
+    api
+      .get(`/modules/${form.module_id}/enseignants`, { params: { type_seance: form.type_seance } })
+      .then((r) => {
+        if (!actif) return;
+        const list = asList(r.data);
+        setHabilites(list);
+        setForm((f) => {
+          if (list.some((u) => String(u.id) === f.enseignant_id)) return f;
+          const parDefaut = list.find((u) => String(u.id) === String(enseignantParDefaut));
+          return { ...f, enseignant_id: parDefaut ? String(parDefaut.id) : (list[0] ? String(list[0].id) : '') };
+        });
+      })
+      .catch((err) => {
+        if (!actif) return;
+        setHabilites([]);
+        setErreurHabilites(apiErrorMessage(err));
+        setForm((f) => ({ ...f, enseignant_id: '' }));
+      });
+    return () => {
+      actif = false;
+    };
+  }, [form.module_id, form.type_seance, versionHabilites]);
+
   // Le mode en ligne ne réserve jamais de salle.
   useEffect(() => {
     if (enLigne && form.salle_id) setForm((f) => ({ ...f, salle_id: '' }));
@@ -74,7 +112,10 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
 
   // Disponibilités de l'enseignant choisi.
   useEffect(() => {
-    if (!form.enseignant_id) return;
+    if (!form.enseignant_id) {
+      setDispoEns([]);
+      return;
+    }
     if (form.enseignant_id === enseignantParDefaut) {
       setDispoEns(dispos);
       return;
@@ -116,17 +157,19 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
       const restant = volumeRestant(type.rest);
       if (restant < duree) list.push({ niveau: 'error', texte: `Volume horaire ${type.key} atteint pour au moins un groupe concerné par ${module.intitule} (${restant} h restantes, séance de ${duree} h).` });
     }
-    const indispo = indispoPourDate(dispoEns, date);
-    if (indispo) list.push({ niveau: 'error', texte: `Indisponibilité déclarée par l’enseignant${indispo.motif ? ` : « ${indispo.motif} »` : ''}.` });
-    const d = dispoPourCreneau(dispoEns, date, creneau);
-    if (!indispo && !d) list.push({ niveau: 'warning', texte: 'Créneau hors disponibilité déclarée par l’enseignant.' });
-    if (d && d.modalite !== 'LES_DEUX' && d.modalite !== form.modalite) {
-      list.push({ niveau: 'warning', texte: `Attention modalité : l’enseignant s’est déclaré disponible « ${d.modalite === 'EN_LIGNE' ? 'En ligne uniquement' : 'Présentiel uniquement'} » sur ce créneau.` });
+    if (form.enseignant_id) {
+      const indispo = indispoPourDate(dispoEns, date);
+      if (indispo) list.push({ niveau: 'error', texte: `Indisponibilité déclarée par l’enseignant${indispo.motif ? ` : « ${indispo.motif} »` : ''}.` });
+      const d = dispoPourCreneau(dispoEns, date, creneau);
+      if (!indispo && !d) list.push({ niveau: 'warning', texte: 'Créneau hors disponibilité déclarée par l’enseignant.' });
+      if (d && d.modalite !== 'LES_DEUX' && d.modalite !== form.modalite) {
+        list.push({ niveau: 'warning', texte: `Attention modalité : l’enseignant s’est déclaré disponible « ${d.modalite === 'EN_LIGNE' ? 'En ligne uniquement' : 'Présentiel uniquement'} » sur ce créneau.` });
+      }
     }
     if (!enLigne && !sallesLibres.length) list.push({ niveau: 'error', texte: 'Aucune salle libre adaptée sur ce créneau.' });
     if (!form.groupe_ids.length && groupesCompatibles.length) list.push({ niveau: 'warning', texte: 'Aucun groupe choisi : la séance concernera toute la promotion.' });
     return list;
-  }, [module, type, duree, dispoEns, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupesCompatibles.length]);
+  }, [module, type, duree, dispoEns, form.enseignant_id, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupesCompatibles.length]);
 
   function toggleGroupe(id) {
     setForm((f) => ({
@@ -179,6 +222,12 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
       );
       onCreated();
     } catch (err) {
+      // 422 ENSEIGNANT_NON_HABILITE : le rattachement a changé entre-temps, on recharge la liste.
+      if (err?.response?.status === 422 && err.response.data?.code === 'ENSEIGNANT_NON_HABILITE') {
+        setErreurs([err.response.data.message || apiErrorMessage(err)]);
+        setVersionHabilites((v) => v + 1);
+        return;
+      }
       const conflits = err?.response?.data?.conflits;
       setErreurs(Array.isArray(conflits) && conflits.length ? conflits.map((c) => c.message) : [apiErrorMessage(err)]);
     } finally {
@@ -208,9 +257,18 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           </div>
           <div>
             <label className="label">Enseignant</label>
-            <select className="select" required value={form.enseignant_id} onChange={(e) => setForm({ ...form, enseignant_id: e.target.value })}>
-              {enseignants.map((u) => <option key={u.id} value={u.id}>{[u.prenom, u.nom].filter(Boolean).join(' ')}</option>)}
+            <select
+              className="select"
+              required
+              value={form.enseignant_id}
+              disabled={!habilites?.length}
+              onChange={(e) => setForm({ ...form, enseignant_id: e.target.value })}
+            >
+              {habilites === null && <option value="">Chargement…</option>}
+              {habilites?.length === 0 && <option value="">Aucun enseignant habilité</option>}
+              {(habilites || []).map((u) => <option key={u.id} value={u.id}>{[u.prenom, u.nom].filter(Boolean).join(' ')}</option>)}
             </select>
+            <p className="page-sub">Enseignants rattachés au module en {form.type_seance}.</p>
           </div>
           <div>
             <label className="label">Modalité</label>
@@ -257,6 +315,16 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           </div>
         )}
 
+        {habilites?.length === 0 && (
+          <div className="alert alert-error">
+            {erreurHabilites || (
+              <>
+                Aucun enseignant n’est habilité en {form.type_seance} pour {module?.intitule || 'ce module'}.{' '}
+                Rattachez-en un dans <Link to="/responsable/modules">Modules (CM / TD / TP)</Link> avant de programmer une séance.
+              </>
+            )}
+          </div>
+        )}
         {avertissements.map((a) => (
           <div key={a.texte} className={`alert ${a.niveau === 'error' ? 'alert-error' : 'alert-warning'}`}>{a.texte}</div>
         ))}
@@ -264,7 +332,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
 
         <div className="form-actions">
           <button type="button" className="btn btn-outline" onClick={onClose}>Annuler</button>
-          <button type="submit" className="btn btn-primary" disabled={envoi || !form.module_id || (!enLigne && !form.salle_id)}>
+          <button type="submit" className="btn btn-primary" disabled={envoi || !form.module_id || !form.enseignant_id || (!enLigne && !form.salle_id)}>
             {envoi ? 'Enregistrement…' : 'Planifier la séance'}
           </button>
         </div>
