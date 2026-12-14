@@ -6,9 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Module;
 use App\Models\ModuleGroupeVolume;
 use App\Support\Api\GroupVolumeAccounting;
-use Illuminate\Http\Request;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\Response;
 
 class ModuleGroupeVolumeController extends Controller
 {
@@ -34,7 +35,7 @@ class ModuleGroupeVolumeController extends Controller
             ->where('groupe_id', $groupeId)
             ->firstOrFail();
 
-        $result = DB::transaction(function () use ($module, $volume, $data) {
+        $result = DB::transaction(function () use ($module, $volume, $data, $groupeId) {
             $moduleVerrouille = Module::whereKey($module->id)->lockForUpdate()->firstOrFail();
             $volumeVerrouille = $volume->newQuery()
                 ->whereKey($volume->id)
@@ -63,7 +64,7 @@ class ModuleGroupeVolumeController extends Controller
             return null;
         });
 
-        if ($result instanceof \Symfony\Component\HttpFoundation\Response) {
+        if ($result instanceof Response) {
             return $result;
         }
 

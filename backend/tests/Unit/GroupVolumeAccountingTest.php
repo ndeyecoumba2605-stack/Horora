@@ -69,7 +69,7 @@ class GroupVolumeAccountingTest extends TestCase
     #[Test]
     public function it_tracks_whole_promotion_and_group_sessions_without_summing_group_quotas(): void
     {
-        $module = new Module();
+        $module = new Module;
         $module->id = 10;
         $module->volume_cm = 10;
         $module->volume_td = 8;
@@ -80,5 +80,20 @@ class GroupVolumeAccountingTest extends TestCase
         self::assertSame(2.0, $summary['heures_programmees']['cm']);
         self::assertSame([2.0, 2.0, 2.0], array_column($summary['volumes_par_groupe'], 'volume_cm_programme'));
         self::assertSame([0.0, 1.0, 0.0], array_column($summary['volumes_par_groupe'], 'volume_td_programme'));
+    }
+
+    #[Test]
+    public function it_returns_remaining_hours_for_selected_groups_and_the_whole_promotion(): void
+    {
+        $module = new Module;
+        $module->id = 10;
+        $module->volume_cm = 10;
+        $module->volume_td = 8;
+        $module->volume_tp = 6;
+
+        self::assertSame(8.0, GroupVolumeAccounting::remainingForTargets($module, 5, 'CM', [1]));
+        self::assertSame(8.0, GroupVolumeAccounting::remainingForTargets($module, 5, 'CM', []));
+        self::assertSame(7.0, GroupVolumeAccounting::remainingForTargets($module, 5, 'TD', [2]));
+        self::assertSame(7.0, GroupVolumeAccounting::remainingForTargets($module, 5, 'TD', []));
     }
 }

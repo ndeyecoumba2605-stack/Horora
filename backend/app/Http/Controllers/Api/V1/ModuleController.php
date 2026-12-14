@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Module;
+use App\Support\Api\GroupVolumeAccounting;
 use App\Support\Api\ModulePayload;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -23,9 +25,9 @@ class ModuleController extends Controller
     {
         $module = Module::with('filiere')->find($id);
 
-        if (!$module) {
+        if (! $module) {
             return response()->json([
-                'message' => 'Module introuvable.'
+                'message' => 'Module introuvable.',
             ], 404);
         }
 
@@ -40,9 +42,9 @@ class ModuleController extends Controller
                 $module->filiere->responsable_id == $user->id;
         }
 
-        if (!$estAutorise) {
+        if (! $estAutorise) {
             return response()->json([
-                'message' => 'Vous n\'êtes pas autorisé à modifier ce module.'
+                'message' => 'Vous n\'êtes pas autorisé à modifier ce module.',
             ], 403);
         }
 
@@ -96,16 +98,28 @@ class ModuleController extends Controller
                     'volume_cm' => ['La somme des volumes horaires doit être supérieure à zéro.'],
                 ]);
             }
-            $volumesGroupes = DB::table('module_groupe_volume')
-                ->where('module_id', $module->id)
-                ->get(['groupe_id', 'volume_cm', 'volume_td', 'volume_tp']);
+
+            $volumesGroupes = DB::table('module_groupe_volume as v')
+                ->join('groupe as g', 'g.id', '=', 'v.groupe_id')
+                ->where('v.module_id', $module->id)
+                ->lockForUpdate()
+                ->get([
+                    'v.id',
+                    'v.groupe_id',
+                    'g.nom as groupe_nom',
+                    'v.volume_cm',
+                    'v.volume_td',
+                    'v.volume_tp',
+                ]);
+            // Un volume modifié s'applique à tous les groupes du module.
+            // Un volume inchangé conserve le quota actuel de chaque groupe.
+            $volumesGroupesCibles = [];
+
             foreach ($volumesGroupes as $volumeGroupe) {
                 foreach ($volumesFinals as $champ => $volumeReference) {
-                    if ($volumeGroupe->{$champ} > $volumeReference) {
-                        throw ValidationException::withMessages([
-                            $champ => ['Le volume de référence ne peut pas être inférieur au quota attribué à un groupe.'],
-                        ]);
-                    }
+                    $volumesGroupesCibles[$volumeGroupe->groupe_id][$champ] = (int) $volumeReference !== (int) $module->{$champ}
+                        ? (int) $volumeReference
+                        : (int) $volumeGroupe->{$champ};
                 }
             }
 
@@ -117,15 +131,40 @@ class ModuleController extends Controller
                 ->distinct()
                 ->pluck('promotion_id');
 
+            $erreursHeuresPlanifiees = [];
             foreach ($promotionsPlanifiees as $promotionId) {
-                $heuresPlanifiees = ModulePayload::hoursScheduled($module, (int) $promotionId);
+                $resume = GroupVolumeAccounting::summaries(
+                    new Collection([$module]),
+                    (int) $promotionId
+                )[$module->id] ?? null;
+                $heuresPlanifiees = $resume['heures_programmees']
+                    ?? ModulePayload::hoursScheduled($module, (int) $promotionId);
+
                 foreach (['cm' => 'volume_cm', 'td' => 'volume_td', 'tp' => 'volume_tp'] as $type => $champ) {
                     if ($heuresPlanifiees[$type] > $volumesFinals[$champ]) {
-                        throw ValidationException::withMessages([
-                            $champ => ["Le volume ne peut pas être inférieur aux heures déjà planifiées pour la promotion {$promotionId}."],
-                        ]);
+                        $erreursHeuresPlanifiees[$champ][] = "Le volume {$type} ne peut pas être inférieur aux heures déjà planifiées pour la promotion {$promotionId}.";
                     }
                 }
+
+                foreach ($resume['volumes_par_groupe'] ?? [] as $volumeGroupe) {
+                    $volumesCibles = $volumesGroupesCibles[$volumeGroupe['groupe_id']] ?? null;
+                    if ($volumesCibles === null) {
+                        continue;
+                    }
+                    foreach (['cm' => 'volume_cm', 'td' => 'volume_td', 'tp' => 'volume_tp'] as $type => $champ) {
+                        if ($volumeGroupe["volume_{$type}_programme"] > $volumesCibles[$champ]) {
+                            $erreursHeuresPlanifiees[$champ][] = sprintf(
+                                'Le nouveau quota du groupe %s (%d h) est inférieur aux %s h déjà planifiées.',
+                                $volumeGroupe['groupe_nom'],
+                                $volumesCibles[$champ],
+                                $volumeGroupe["volume_{$type}_programme"]
+                            );
+                        }
+                    }
+                }
+            }
+            if ($erreursHeuresPlanifiees !== []) {
+                throw ValidationException::withMessages($erreursHeuresPlanifiees);
             }
 
             $estPlanifie = DB::table('occupation')
@@ -134,7 +173,32 @@ class ModuleController extends Controller
                 ->whereIn('statut', ['EN_ATTENTE', 'CONFIRMEE'])
                 ->exists();
 
+            foreach ($volumesGroupes as $volumeGroupe) {
+                $volumesIntermediaires = [];
+                foreach ($volumesFinals as $champ => $volumeReference) {
+                    $volumesIntermediaires[$champ] = min(
+                        (int) $volumeGroupe->{$champ},
+                        $volumesGroupesCibles[$volumeGroupe->groupe_id][$champ]
+                    );
+                }
+
+                if ($this->volumesDifferents($volumeGroupe, $volumesIntermediaires)) {
+                    DB::table('module_groupe_volume')
+                        ->where('id', $volumeGroupe->id)
+                        ->update([...$volumesIntermediaires, 'updated_at' => now()]);
+                }
+            }
+
             $module->update($validated);
+
+            foreach ($volumesGroupes as $volumeGroupe) {
+                $volumesCibles = $volumesGroupesCibles[$volumeGroupe->groupe_id];
+                if ($this->volumesDifferents($volumeGroupe, $volumesCibles)) {
+                    DB::table('module_groupe_volume')
+                        ->where('id', $volumeGroupe->id)
+                        ->update([...$volumesCibles, 'updated_at' => now()]);
+                }
+            }
 
             return [$module->fresh(), $estPlanifie];
         });
@@ -144,5 +208,19 @@ class ModuleController extends Controller
             : null;
 
         return response()->json(ModulePayload::withWarning($module, $avertissement), 200);
+    }
+
+    /**
+     * @param  array<string, int>  $volumes
+     */
+    private function volumesDifferents(object $volumeGroupe, array $volumes): bool
+    {
+        foreach (['volume_cm', 'volume_td', 'volume_tp'] as $champ) {
+            if ((int) $volumeGroupe->{$champ} !== $volumes[$champ]) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
