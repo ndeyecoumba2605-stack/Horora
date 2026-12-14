@@ -12,12 +12,12 @@ function dateHeure(value) {
   return { date: toISODate(date), time: date.toTimeString().slice(0, 5) };
 }
 
-function debutEtFin(date, heureDebut, heureFin) {
-  return {
-    debut: atTime(date, heureDebut).toISOString(),
-    fin: atTime(date, heureFin).toISOString(),
-  };
-}
+const LIBELLES_STATUT = {
+  PROPOSE: 'En attente de réponse',
+  CONTRE_PROPOSE: 'Contre-proposée',
+  ACCEPTE: 'Acceptée',
+  REFUSE: 'Refusée',
+};
 
 export default function PropositionsPage() {
   const { user } = useAuth();
@@ -25,7 +25,6 @@ export default function PropositionsPage() {
   const isResponsable = user?.role === 'RESPONSABLE';
   const [busyId, setBusyId] = useState(null);
   const [counter, setCounter] = useState(null);
-  const [createForm, setCreateForm] = useState({ seance_id: '', date: '', heure_debut: '', heure_fin: '' });
   const [counterForm, setCounterForm] = useState({ date: '', heure_debut: '', heure_fin: '' });
 
   const { data, loading, error, reload } = useApi(async () => {
@@ -36,7 +35,8 @@ export default function PropositionsPage() {
       const details = await Promise.all(emplois.map((emploi) => api.get(`/emplois-du-temps/${emploi.id}`).then((r) => r.data).catch(() => null)));
       seances = details.filter(Boolean).flatMap((emploi) => emploi.seances || []);
     } else {
-      const ids = [...new Set(propositions.map((p) => p.seance_id))];
+      // Séance à confirmer : son EDT n'est pas publié, le détail est déjà dans « seance ».
+      const ids = [...new Set(propositions.filter((p) => !p.a_confirmer).map((p) => p.seance_id))];
       seances = (await Promise.all(ids.map((id) => api.get(`/seances/${id}`).then((r) => r.data).catch(() => null)))).filter(Boolean);
     }
     return {
@@ -44,35 +44,6 @@ export default function PropositionsPage() {
       seances: Object.fromEntries(seances.map((seance) => [seance.id, seance])),
     };
   }, [isResponsable]);
-
-  const selectedSeance = data?.seances?.[Number(createForm.seance_id)];
-
-  function choisirSeance(id) {
-    const seance = data?.seances?.[Number(id)];
-    const debut = seance ? dateHeure(seance.debut) : { date: '', time: '' };
-    const fin = seance ? dateHeure(seance.fin) : { date: '', time: '' };
-    setCreateForm({ seance_id: id, date: debut.date, heure_debut: debut.time, heure_fin: fin.time });
-  }
-
-  async function creer(event) {
-    event.preventDefault();
-    if (!selectedSeance) return;
-    setBusyId('create');
-    try {
-      await api.post('/propositions', {
-        seance_id: selectedSeance.id,
-        enseignant_id: selectedSeance.enseignant_id,
-        ...debutEtFin(createForm.date, createForm.heure_debut, createForm.heure_fin),
-      });
-      toast('Proposition envoyée', 'L’enseignant concerné a été notifié.', 'success');
-      setCreateForm({ seance_id: '', date: '', heure_debut: '', heure_fin: '' });
-      reload();
-    } catch (requestError) {
-      toast('Proposition impossible', apiErrorMessage(requestError), 'error');
-    } finally {
-      setBusyId(null);
-    }
-  }
 
   function ouvrirContreProposition(proposition) {
     const debut = dateHeure(proposition.debut);
@@ -91,6 +62,10 @@ export default function PropositionsPage() {
         });
         setCounter(null);
         toast('Contre-proposition envoyée', 'Le responsable de filière a été notifié.', 'success');
+      } else if (action === 'refuser') {
+        // Séance à confirmer : un refus sans corps annule la séance.
+        await api.post(`/propositions/${proposition.id}/refuser`);
+        toast('Séance refusée', 'La séance est annulée et le responsable de filière a été notifié.', 'success');
       } else if (action === 'refuser-contre-proposition') {
         await api.post(`/propositions/${proposition.id}/refuser-contre-proposition`);
         toast('Contre-proposition refusée', 'L’enseignant concerné a été notifié.', 'success');
@@ -120,38 +95,11 @@ export default function PropositionsPage() {
       <PageHeader
         title="Propositions de créneaux"
         subtitle={isResponsable
-          ? 'Proposez un créneau à un enseignant et validez ou refusez ses contre-propositions.'
-          : 'Consultez les créneaux proposés et répondez au responsable de filière.'}
+          ? 'Suivez les séances envoyées aux enseignants pour confirmation et traitez leurs contre-propositions.'
+          : 'Confirmez, refusez ou contre-proposez les séances que le responsable vous a envoyées.'}
       />
       {loading && <Loader />}
       {error && <ErrorState error={error} onRetry={reload} />}
-
-      {isResponsable && data && (
-        <form className="card form" onSubmit={creer}>
-          <h2 style={{ fontSize: 15 }}>Proposer un créneau</h2>
-          <div>
-            <label className="label">Séance</label>
-            <select className="select" required value={createForm.seance_id} onChange={(event) => choisirSeance(event.target.value)}>
-              <option value="">Sélectionner une séance</option>
-              {Object.values(seances).filter((seance) => seance.statut !== 'ANNULEE').map((seance) => (
-                <option key={seance.id} value={seance.id}>
-                  {seance.type_seance} • module {seance.module_id} • {formatDateHeure(seance.debut)}
-                </option>
-              ))}
-            </select>
-          </div>
-          {selectedSeance && (
-            <div className="grid-3">
-              <div><label className="label">Nouvelle date</label><input className="input" type="date" required value={createForm.date} onChange={(event) => setCreateForm({ ...createForm, date: event.target.value })} /></div>
-              <div><label className="label">Début</label><input className="input" type="time" required value={createForm.heure_debut} onChange={(event) => setCreateForm({ ...createForm, heure_debut: event.target.value })} /></div>
-              <div><label className="label">Fin</label><input className="input" type="time" required value={createForm.heure_fin} onChange={(event) => setCreateForm({ ...createForm, heure_fin: event.target.value })} /></div>
-            </div>
-          )}
-          <button className="btn btn-primary" type="submit" disabled={!selectedSeance || busyId === 'create'}>
-            {busyId === 'create' ? 'Envoi…' : 'Envoyer la proposition'}
-          </button>
-        </form>
-      )}
 
       {data && propositions.length === 0 && (
         <EmptyState title="Aucune proposition" message="Les propositions reçues ou envoyées apparaîtront ici." />
@@ -163,22 +111,44 @@ export default function PropositionsPage() {
             const enAttente = proposition.statut === 'PROPOSE';
             const contrePropose = proposition.statut === 'CONTRE_PROPOSE';
             const refusee = proposition.statut === 'REFUSE';
+            const detail = proposition.a_confirmer ? proposition.seance : null;
             return (
               <article className="card row-between" key={proposition.id}>
                 <div>
                   <div className="row">
-                    <strong>{seance ? `${seance.type_seance} • module ${seance.module_id}` : `Séance ${proposition.seance_id}`}</strong>
-                    <span className={`badge ${refusee ? 'badge-neutral' : enAttente || contrePropose ? 'badge-warning' : 'badge-success'}`}>{proposition.statut}</span>
+                    <strong>
+                      {detail
+                        ? `${detail.type_seance} • ${detail.module || 'Module'}`
+                        : seance ? `${seance.type_seance} • module ${seance.module_id}` : `Séance ${proposition.seance_id}`}
+                    </strong>
+                    <span className={`badge ${refusee ? 'badge-neutral' : enAttente || contrePropose ? 'badge-warning' : 'badge-success'}`}>{LIBELLES_STATUT[proposition.statut] || proposition.statut}</span>
+                    {proposition.a_confirmer && <span className="badge badge-warning">Séance à confirmer</span>}
                   </div>
-                  <p className="page-sub">
-                    {seance ? `Séance initiale : ${formatDateHeure(seance.debut)} (${formatPlage(seance.debut, seance.fin)}) • ` : ''}
-                    Créneau proposé : <strong>{formatDateHeure(proposition.debut)} ({formatPlage(proposition.debut, proposition.fin)})</strong>
-                  </p>
+                  {detail ? (
+                    <p className="page-sub">
+                      {formatDateHeure(proposition.debut)} ({formatPlage(proposition.debut, proposition.fin)})
+                      {detail.promotion ? ` • ${detail.promotion}` : ''}
+                      {' • '}{detail.en_ligne ? 'En ligne' : `Salle ${detail.salle || '—'}`}
+                    </p>
+                  ) : (
+                    <p className="page-sub">
+                      {seance ? `Séance initiale : ${formatDateHeure(seance.debut)} (${formatPlage(seance.debut, seance.fin)}) • ` : ''}
+                      Créneau proposé : <strong>{formatDateHeure(proposition.debut)} ({formatPlage(proposition.debut, proposition.fin)})</strong>
+                    </p>
+                  )}
+                  {proposition.a_confirmer && enAttente && proposition.delai_reponse && (
+                    <p style={{ fontSize: 12, color: '#926000', marginTop: 4 }}>
+                      {isResponsable ? 'Réponse attendue' : 'À confirmer'} avant le {formatDateHeure(proposition.delai_reponse)}. Sans réponse, la séance sera annulée.
+                    </p>
+                  )}
                 </div>
                 <div className="row">
                   {!isResponsable && enAttente && (
                     <>
                       <button type="button" className="btn btn-success" disabled={busyId === proposition.id} onClick={() => agir(proposition, 'accepter')}>Accepter</button>
+                      {proposition.a_confirmer && (
+                        <button type="button" className="btn btn-danger-soft" disabled={busyId === proposition.id} onClick={() => agir(proposition, 'refuser')}>Refuser</button>
+                      )}
                       <button type="button" className="btn btn-outline" disabled={busyId === proposition.id} onClick={() => ouvrirContreProposition(proposition)}>Contre-proposer</button>
                     </>
                   )}
