@@ -303,6 +303,21 @@ class HororaTestSeeder extends Seeder
                 );
             }
 
+            DB::table('annees_scolaires')->insertOrIgnore([
+                'promotion_id' => $promotion->id,
+                'libelle' => '2026-2027',
+                'date_debut' => '2026-10-01',
+                'date_fin_estimee' => '2027-07-31',
+                'statut' => 'OUVERTE',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            PeriodeCalendrier::firstOrCreate(
+                ['type' => 'VACANCES', 'debut' => '2027-04-05', 'fin' => '2027-04-09', 'libelle' => 'Vacances de test'],
+                ['administrateur_id' => $administrateur->id]
+            );
+            DB::table('promotion')->where('id', $promotion->id)->update(['delegue_id' => $etudiants[0]->id]);
+
             PeriodeCalendrier::firstOrCreate(
                 [
                     'type' => 'EXAMEN',

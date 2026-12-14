@@ -13,6 +13,7 @@ use App\Models\Notification;
 use App\Models\Promotion;
 use App\Models\Salle;
 use App\Models\User;
+use App\Support\Api\CalendrierScolaire;
 use App\Support\Api\PropositionAutomatique;
 use App\Support\Api\TeacherAssignment;
 use App\Support\Api\SeancePayload;
@@ -617,8 +618,20 @@ class EmploiDuTempsController extends Controller
             $disponibilites = Disponibilite::where('enseignant_id', $enseignant->id)->get();
             $occurrences = [];
             $heuresPlanifiees = 0.0;
+            $calendrier = CalendrierScolaire::pour((int) $promotion->id);
+            $datesSautees = [];
 
-            while ($secondesRestantes > 0) {
+            while ($secondesRestantes > 0 && ! $calendrier->apresFin($dateOccurrence)) {
+                // Férié ou vacances : on reporte à la semaine suivante.
+                if ($periode = $calendrier->periodeNonOuvree($dateOccurrence)) {
+                    $datesSautees[] = [
+                        'date' => $dateOccurrence->toDateString(),
+                        'type' => $periode->type,
+                        'libelle' => $periode->libelle,
+                    ];
+                    $dateOccurrence->addWeek();
+                    continue;
+                }
                 $dureeOccurrence = min($dureeDemandee, $secondesRestantes);
                 $debut = Carbon::parse($dateOccurrence->toDateString() . ' ' . $data['heure_debut']);
                 $fin = $debut->copy()->addSeconds($dureeOccurrence);
@@ -681,6 +694,10 @@ class EmploiDuTempsController extends Controller
                 $dateOccurrence->addWeek();
             }
 
+            if ($occurrences === []) {
+                return response()->json(['message' => 'Aucune date disponible avant la fin de l’année scolaire.'], 422);
+            }
+
             $serie = SerieSeance::create([
                 'jour_semaine' => $data['jour_semaine'],
                 'heure_debut' => $data['heure_debut'],
@@ -723,6 +740,8 @@ class EmploiDuTempsController extends Controller
                 'serie_id' => (int) $serie->id,
                 'nombre_seances' => $seances->count(),
                 'heures_planifiees' => $heuresPlanifiees,
+                'heures_non_planifiees' => $secondesRestantes / 3600,
+                'dates_sautees' => $datesSautees,
                 'seances' => $seances->map(fn (Occupation $seance) => SeancePayload::seance($seance))->all(),
             ], 201);
         });

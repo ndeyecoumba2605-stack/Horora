@@ -1081,6 +1081,88 @@ paths:
           description: Droit refusé
         '422':
           description: Utilisateur non enseignant, inactif, en double ou type inconnu
+  /annees-scolaires:
+    get:
+      tags:
+      - Structure
+      summary: 'Lister les années scolaires'
+      description: 'Filtre promotion_id. Administrateur ou responsable de la filière. Réponse data.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Droit refusé
+        '422':
+          description: Données invalides
+    post:
+      tags:
+      - Structure
+      summary: 'Ouvrir une année scolaire'
+      description: 'Corps promotion_id, date_debut, date_fin_estimee, libelle facultatif. Administrateur. Une seule année ouverte par promotion.'
+      responses:
+        '201':
+          description: OK
+        '403':
+          description: Droit refusé
+        '422':
+          description: Données invalides
+  /annees-scolaires/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    patch:
+      tags:
+      - Structure
+      summary: 'Ajuster la fin ou le statut'
+      description: 'Corps date_fin_estimee et/ou statut (OUVERTE, CLOTUREE). Administrateur.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Droit refusé
+        '422':
+          description: Données invalides
+  /filieres/{id}/etudiants:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    get:
+      tags:
+      - Structure
+      summary: 'Étudiants de la filière'
+      description: 'Filtres promotion_id, groupe_id, actif (0 ou 1). Réponse data avec groupes et delegue.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Droit refusé
+        '422':
+          description: Données invalides
+  /promotions/{id}/delegue:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    patch:
+      tags:
+      - Structure
+      summary: 'Désigner le délégué'
+      description: 'Corps etudiant_id (null pour retirer).'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Droit refusé
+        '422':
+          description: Données invalides
   /periodes-calendrier:
     get:
       tags:

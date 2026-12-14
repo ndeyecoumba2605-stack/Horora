@@ -11,6 +11,8 @@ use App\Http\Controllers\Api\V1\EquipementController;
 use App\Http\Controllers\Api\V1\FiliereController;
 use App\Http\Controllers\Api\V1\GroupeController;
 use App\Http\Controllers\Api\V1\ModuleController;
+use App\Http\Controllers\Api\V1\AnneeScolaireController;
+use App\Http\Controllers\Api\V1\FiliereEtudiantController;
 use App\Http\Controllers\Api\V1\ModuleEnseignantController;
 use App\Http\Controllers\Api\V1\ModuleGroupeVolumeController;
 use App\Http\Controllers\Api\V1\NotificationController;
@@ -63,6 +65,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('periodes-calendrier', [PeriodeCalendrierController::class, 'index']);
     Route::post('periodes-calendrier', [PeriodeCalendrierController::class, 'store']);
     Route::delete('periodes-calendrier/{id}', [PeriodeCalendrierController::class, 'destroy']);
+    Route::get('annees-scolaires', [AnneeScolaireController::class, 'index']);
+    Route::post('annees-scolaires', [AnneeScolaireController::class, 'store']);
+    Route::patch('annees-scolaires/{id}', [AnneeScolaireController::class, 'update']);
+    Route::get('filieres/{id}/etudiants', [FiliereEtudiantController::class, 'index']);
+    Route::patch('promotions/{id}/delegue', [FiliereEtudiantController::class, 'delegue']);
 
     Route::get('enseignants', [EnseignantController::class, 'index']);
     Route::get('enseignants/{id}/disponibilites', [EnseignantController::class, 'disponibilites']);

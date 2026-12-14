@@ -2,11 +2,23 @@
 
 namespace App\Models;
 
+use App\Support\Api\CalendrierScolaire;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Occupation extends Model
 {
+    /** Toute séance créée ou déplacée doit tomber un jour ouvré de l'année scolaire. */
+    protected static function booted(): void
+    {
+        static::saving(function (Occupation $o): void {
+            if ($o->type === 'SEANCE' && $o->statut !== 'ANNULEE' && $o->isDirty('debut')) {
+                CalendrierScolaire::pour((int) $o->promotion_id)->verifier(Carbon::parse($o->debut));
+            }
+        });
+    }
+
     protected $table = 'occupation';
 
     protected $fillable = [
