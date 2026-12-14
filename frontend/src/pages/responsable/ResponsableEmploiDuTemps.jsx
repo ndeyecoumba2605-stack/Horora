@@ -363,7 +363,6 @@ export default function ResponsableEmploiDuTemps() {
           date={nouvelle.date}
           creneau={nouvelle.creneau}
           modules={modules.data || []}
-          enseignants={base.data.enseignants}
           groupes={groupes.data || []}
           enseignantParDefaut={ensFiltre}
           dispos={disposList}
