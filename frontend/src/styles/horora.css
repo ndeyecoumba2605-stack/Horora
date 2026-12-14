@@ -145,6 +145,9 @@
 .hz .ev.cancelled { opacity: 0.55; text-decoration: line-through; }
 .hz .ev-solid { padding: 8px 10px; border-radius: 9px; background: var(--primary); color: #fff; cursor: pointer; }
 .hz .ev-solid.online { background: var(--success); }
+/* Séance proposée à l'enseignant, pas encore confirmée */
+.hz .ev-solid.pending { background: #fff8e6; color: #7a5200; border: 2px dashed #e0a100; }
+.hz .ev-pending-label { display: inline-block; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; background: #e0a100; color: #fff; border-radius: 6px; padding: 1px 6px; margin-bottom: 4px; }
 .hz .ev-head { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 3px; font-size: 10.5px; }
 .hz .ev-title { font-weight: 600; }
 .hz .ev-sub { font-size: 11px; color: #475569; margin-top: 3px; }

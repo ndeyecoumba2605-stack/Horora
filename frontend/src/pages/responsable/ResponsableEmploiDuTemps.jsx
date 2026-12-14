@@ -158,6 +158,7 @@ export default function ResponsableEmploiDuTemps() {
   const promotion = (promotions.data || []).find((p) => String(p.id) === promotionId);
   const seances = (e?.seances || []).filter((s) => String(s.promotion_id) === promotionId);
   const disposList = dispos.data || [];
+  const nbEnAttente = (e?.seances || []).filter((s) => s.statut === 'EN_ATTENTE').length;
 
   async function publier() {
     try {
@@ -321,6 +322,12 @@ export default function ResponsableEmploiDuTemps() {
         </section>
       )}
 
+      {!publie && nbEnAttente > 0 && (
+        <div className="alert alert-warning">
+          {nbEnAttente} séance(s) « En attente » : l’enseignant n’a rien déclaré sur ce créneau et doit confirmer.
+          La publication sera refusée tant qu’il n’a pas répondu (ou annulez la séance).
+        </div>
+      )}
       {groupes.error && <ErrorState error={groupes.error} onRetry={groupes.reload} />}
       {edt.loading && <Loader />}
       {edt.error && <ErrorState error={edt.error} onRetry={edt.reload} />}
@@ -333,7 +340,13 @@ export default function ResponsableEmploiDuTemps() {
           renderItem={(s) => {
             const { mod, cible, lieu, ens } = libelleSeance(s);
             return (
-              <div className={`ev-solid ${s.en_ligne ? 'online' : ''}`} style={s.statut === 'ANNULEE' ? { opacity: 0.5, textDecoration: 'line-through' } : undefined} onClick={() => setDetail(s)}>
+              <div
+                className={`ev-solid ${s.en_ligne ? 'online' : ''} ${s.statut === 'EN_ATTENTE' ? 'pending' : ''}`}
+                style={s.statut === 'ANNULEE' ? { opacity: 0.5, textDecoration: 'line-through' } : undefined}
+                title={s.statut === 'EN_ATTENTE' ? 'En attente de la réponse de l’enseignant' : undefined}
+                onClick={() => setDetail(s)}
+              >
+                {s.statut === 'EN_ATTENTE' && <span className="ev-pending-label">En attente</span>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, opacity: 0.95 }}>
                   <span>{s.type_seance}</span>
                   <span>{s.en_ligne ? 'EN LIGNE' : 'PRÉSENTIEL'}</span>
@@ -400,7 +413,9 @@ export default function ResponsableEmploiDuTemps() {
               <div className="row">
                 <span className="badge badge-primary">{detail.type_seance}</span>
                 <span className={`badge ${detail.en_ligne ? 'badge-success' : 'badge-neutral'}`}>{detail.en_ligne ? 'En ligne' : 'Présentiel'}</span>
-                <span className="badge badge-neutral">{detail.statut}</span>
+                <span className={`badge ${detail.statut === 'EN_ATTENTE' ? 'badge-warning' : 'badge-neutral'}`}>
+                  {detail.statut === 'EN_ATTENTE' ? 'En attente de l’enseignant' : detail.statut}
+                </span>
               </div>
               <p style={{ fontWeight: 700 }}>{mod?.intitule || `Module ${detail.module_id}`}</p>
               <p className="page-sub">{JOURS[(new Date(detail.debut).getDay() + 6) % 7]} {formatDate(detail.debut)} • {formatPlage(detail.debut, detail.fin)}</p>
