@@ -5,6 +5,7 @@ import { useToast } from '../../components/ui/Toast';
 import Modal from '../../components/ui/Modal';
 import { PageHeader } from '../../components/ui/States';
 import ModulesParFiliere from '../shared/ModulesParFiliere';
+import AnneesScolaires from './AnneesScolaires';
 
 export default function AdminReferentiel() {
   const toast = useToast();
@@ -45,6 +46,7 @@ export default function AdminReferentiel() {
         <button type="button" className="btn btn-success" onClick={() => setOpen(true)}>+ Nouvelle filière</button>
       </PageHeader>
       <ModulesParFiliere key={cle} />
+      <AnneesScolaires key={`annees-${cle}`} />
 
       {filieres.data?.length > 0 && (
         <div className="card card-flush" style={{ marginBottom: 16 }}>
