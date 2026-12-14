@@ -106,6 +106,10 @@ class DemandeController extends Controller
             ], 422);
         }
 
+        if ($seance->statut === 'EN_ATTENTE') {
+            return response()->json(['message' => 'Répondez d’abord à la proposition concernant cette séance.'], 422);
+        }
+
         // La demande doit être effectuée au moins 24 heures avant la séance
         if ($seance->debut->lt(now()->addHours(24))) {
             return response()->json([

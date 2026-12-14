@@ -1570,6 +1570,7 @@ paths:
       tags:
       - Emplois du temps
       summary: Ajouter une séance (contrôle des conflits)
+      description: 'Sans disponibilité ni indisponibilité déclarée, la séance est créée EN_ATTENTE et la réponse 201 contient proposition {id, delai_reponse}, sinon proposition vaut null.'
       x-roles:
       - RESPONSABLE (ses filières)
       description: 'Rôles autorisés : RESPONSABLE (ses filières).'
@@ -2042,6 +2043,7 @@ paths:
       tags:
       - Propositions
       summary: Refuser avec contre-proposition
+      description: 'Pour une séance EN_ATTENTE, un corps vide est un refus simple : la séance est annulée. Publication impossible tant qu une séance attend (422 SEANCES_EN_ATTENTE).'
       x-roles:
       - ENSEIGNANT (ses propres données)
       description: 'Rôles autorisés : ENSEIGNANT (ses propres données).'

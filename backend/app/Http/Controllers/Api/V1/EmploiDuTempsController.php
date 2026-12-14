@@ -13,6 +13,7 @@ use App\Models\Notification;
 use App\Models\Promotion;
 use App\Models\Salle;
 use App\Models\User;
+use App\Support\Api\PropositionAutomatique;
 use App\Support\Api\TeacherAssignment;
 use App\Support\Api\SeancePayload;
 use App\Support\Api\StudentScheduleConflict;
@@ -215,6 +216,14 @@ class EmploiDuTempsController extends Controller
                 return response()->json(['message' => 'Cet emploi du temps est déjà publié.'], 422);
             }
 
+            $enAttente = Occupation::where('edt_id', $emploi->id)->where('statut', 'EN_ATTENTE')->count();
+            if ($enAttente > 0) {
+                return response()->json([
+                    'message' => "Publication impossible : $enAttente séance(s) attendent la réponse d’un enseignant.",
+                    'code' => 'SEANCES_EN_ATTENTE',
+                ], 422);
+            }
+
             $emploi->update([
                 'statut' => 'PUBLIE',
                 'date_publication' => now()->toDateString(),
@@ -339,11 +348,19 @@ class EmploiDuTempsController extends Controller
         $fin = Carbon::parse($data['fin']);
         $enLigne = (bool) ($data['en_ligne'] ?? false);
         $disponibilites = Disponibilite::where('enseignant_id', $enseignant->id)->get();
+        $aConfirmer = false;
         if (!TeacherAvailability::allows($disponibilites, $debut, $fin, $data['type_seance'], $enLigne)) {
+            // Rien de déclaré : la séance devient une proposition.
+            $aConfirmer = TeacherAvailability::nonDeclare($disponibilites, $debut, $fin);
+        }
+        if (!$aConfirmer && !TeacherAvailability::allows($disponibilites, $debut, $fin, $data['type_seance'], $enLigne)) {
             return $this->conflit(
                 'ENSEIGNANT_INDISPONIBLE',
                 'L’enseignant n’est pas disponible pour ce créneau ou cette modalité.'
             );
+        }
+        if ($aConfirmer && $debut->isPast()) {
+            return response()->json(['message' => 'Impossible de proposer une séance dont le début est passé.'], 422);
         }
         if ($enLigne && !empty($data['salle_id'])) {
             return response()->json([
@@ -383,7 +400,8 @@ class EmploiDuTempsController extends Controller
             }
         }
 
-        $seance = DB::transaction(function () use ($data, $emploi, $debut, $fin, $enLigne, $groupeIds, $promotion) {
+        $proposition = null;
+        $seance = DB::transaction(function () use ($data, $emploi, $debut, $fin, $enLigne, $groupeIds, $promotion, $aConfirmer, &$proposition) {
             $module = Module::whereKey($data['module_id'])->lockForUpdate()->firstOrFail();
             Promotion::whereKey($promotion->id)->lockForUpdate()->firstOrFail();
 
@@ -431,7 +449,7 @@ class EmploiDuTempsController extends Controller
                 'type' => 'SEANCE',
                 'debut' => $debut,
                 'fin' => $fin,
-                'statut' => 'CONFIRMEE',
+                'statut' => $aConfirmer ? 'EN_ATTENTE' : 'CONFIRMEE',
                 'type_seance' => $data['type_seance'],
                 'en_ligne' => $enLigne,
                 'module_id' => $data['module_id'],
@@ -443,6 +461,10 @@ class EmploiDuTempsController extends Controller
             if (!empty($groupeIds)) {
                 $seance->groupes()->sync($groupeIds);
             }
+            if ($aConfirmer) {
+                $seance->load('groupes');
+                $proposition = PropositionAutomatique::creer($seance);
+            }
             return $seance;
         });
 
@@ -452,7 +474,12 @@ class EmploiDuTempsController extends Controller
 
         $seance->load(['module', 'promotion', 'enseignant', 'salle', 'groupes', 'serie']);
 
-        return response()->json(SeancePayload::seance($seance), 201);
+        return response()->json(SeancePayload::seance($seance) + [
+            'proposition' => $proposition ? [
+                'id' => (int) $proposition->id,
+                'delai_reponse' => $proposition->delai_reponse->utc()->toIso8601String(),
+            ] : null,
+        ], 201);
     }
     public function ajouterSerie(Request $request, int $id)
     {

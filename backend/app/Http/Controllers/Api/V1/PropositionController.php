@@ -6,6 +6,7 @@ use App\Models\PropositionCreneau;
 use App\Models\Occupation;
 use App\Models\Module;
 use App\Models\Promotion;
+use App\Support\Api\PropositionAutomatique;
 use App\Support\Api\StudentScheduleConflict;
 use App\Support\Api\ScheduleConflict;
 use App\Support\Api\GroupVolumeAccounting;
@@ -34,7 +35,22 @@ class PropositionController extends Controller
 
     private function payload(PropositionCreneau $proposition): array
     {
+        // L'enseignant ne voit pas un emploi du temps non publié : on joint le détail.
+        $seance = $proposition->seance()->first();
+        $aConfirmer = $seance?->statut === 'EN_ATTENTE';
+        if ($aConfirmer) {
+            $seance->load(['module', 'salle', 'promotion']);
+        }
+
         return [
+            'a_confirmer' => $aConfirmer,
+            'seance' => $aConfirmer ? [
+                'module' => $seance->module?->intitule,
+                'type_seance' => $seance->type_seance,
+                'promotion' => $seance->promotion?->nom,
+                'salle' => $seance->salle?->numero,
+                'en_ligne' => (bool) $seance->en_ligne,
+            ] : null,
             'id' => (int) $proposition->id,
             'debut' => $proposition->debut->utc()->toIso8601String(),
             'fin' => $proposition->fin->utc()->toIso8601String(),
@@ -119,6 +135,9 @@ class PropositionController extends Controller
             return response()->json([
                 'message' => 'Vous ne gérez pas cette filière.'
             ], 403);
+        }
+        if ($seance->statut === 'EN_ATTENTE') {
+            return response()->json(['message' => PropositionAutomatique::MESSAGE_EN_ATTENTE], 422);
         }
 
         // Vérifier que l'utilisateur est bien un enseignant
@@ -262,7 +281,7 @@ class PropositionController extends Controller
             $debut = Carbon::parse($proposition->debut);
             $fin = Carbon::parse($proposition->fin);
 
-            if (!TeacherAvailability::allows(
+            if (!$this->creneauAccepte($seance, $debut, $fin) && !TeacherAvailability::allows(
                 $seance->enseignant->disponibilites,
                 $debut,
                 $fin,
@@ -318,7 +337,8 @@ class PropositionController extends Controller
             // Appliquer le nouveau créneau à la séance
             $seance->update([
                 'debut' => $proposition->debut,
-                'fin' => $proposition->fin
+                'fin' => $proposition->fin,
+                'statut' => $seance->statut === 'EN_ATTENTE' ? 'CONFIRMEE' : $seance->statut,
             ]);
 
             $proposition->update([
@@ -350,9 +370,10 @@ class PropositionController extends Controller
             ], 403);
         }
 
+        // Sans contre-créneau : refus simple (séance en attente seulement).
         $validated = $request->validate([
-            'contre_debut' => ['required', 'date'],
-            'contre_fin' => ['required', 'date', 'after:contre_debut']
+            'contre_debut' => ['nullable', 'required_with:contre_fin', 'date'],
+            'contre_fin' => ['nullable', 'required_with:contre_debut', 'date', 'after:contre_debut']
         ]);
 
         return DB::transaction(function () use ($user, $id, $validated) {
@@ -379,11 +400,26 @@ class PropositionController extends Controller
             }
 
             $seance = $proposition->seance;
+
+            if (empty($validated['contre_debut'])) {
+                if ($seance->statut !== 'EN_ATTENTE') {
+                    return response()->json(['message' => 'Indiquez un autre créneau (contre_debut et contre_fin).'], 422);
+                }
+                $proposition->update(['statut' => 'REFUSE']);
+                PropositionAutomatique::annulerSeance($seance);
+                NotificationDispatcher::send(
+                    NotificationDispatcher::responsableRecipients($seance),
+                    'L’enseignant a refusé la séance proposée. Le créneau est libéré.',
+                    'PROPOSITION'
+                );
+
+                return response()->json($this->payload($proposition->fresh()), 200);
+            }
             $seance->load(['groupes', 'enseignant.disponibilites']);
             Module::whereKey($seance->module_id)->lockForUpdate()->firstOrFail();
             $debut = Carbon::parse($validated['contre_debut']);
             $fin = Carbon::parse($validated['contre_fin']);
-            if (!TeacherAvailability::allows(
+            if (!$this->creneauAccepte($seance, $debut, $fin) && !TeacherAvailability::allows(
                 $seance->enseignant->disponibilites,
                 $debut,
                 $fin,
@@ -491,7 +527,7 @@ class PropositionController extends Controller
             $debut = Carbon::parse($proposition->debut);
             $fin = Carbon::parse($proposition->fin);
 
-            if (!TeacherAvailability::allows(
+            if (!$this->creneauAccepte($seance, $debut, $fin) && !TeacherAvailability::allows(
                 $seance->enseignant->disponibilites,
                 $debut,
                 $fin,
@@ -547,7 +583,8 @@ class PropositionController extends Controller
             // Appliquer le créneau proposé par l'enseignant
             $seance->update([
                 'debut' => $proposition->debut,
-                'fin' => $proposition->fin
+                'fin' => $proposition->fin,
+                'statut' => $seance->statut === 'EN_ATTENTE' ? 'CONFIRMEE' : $seance->statut,
             ]);
 
             $proposition->update([
@@ -601,6 +638,9 @@ class PropositionController extends Controller
             $proposition->update([
                 'statut' => 'REFUSE'
             ]);
+            if ($proposition->seance->statut === 'EN_ATTENTE') {
+                PropositionAutomatique::annulerSeance($proposition->seance);
+            }
 
             NotificationDispatcher::send(
                 NotificationDispatcher::teacherRecipients($proposition->seance),
@@ -610,5 +650,12 @@ class PropositionController extends Controller
 
             return response()->json($this->payload($proposition->fresh()), 200);
         });
+    }
+
+    /** Une séance en attente n'exige pas de disponibilité déclarée, seulement aucune indisponibilité. */
+    private function creneauAccepte(Occupation $seance, Carbon $debut, Carbon $fin): bool
+    {
+        return $seance->statut === 'EN_ATTENTE'
+            && TeacherAvailability::nonDeclare($seance->enseignant->disponibilites, $debut, $fin);
     }
 }

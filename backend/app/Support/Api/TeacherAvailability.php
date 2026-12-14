@@ -8,6 +8,28 @@ use Illuminate\Database\Eloquent\Collection;
 
 class TeacherAvailability
 {
+    /** Vrai si l'enseignant n'a rien déclaré (ni disponible, ni indisponible) sur ce créneau. */
+    public static function nonDeclare(Collection $disponibilites, Carbon $debut, Carbon $fin): bool
+    {
+        $date = $debut->toDateString();
+        $heureDebut = $debut->format('H:i:s');
+        $heureFin = $fin->format('H:i:s');
+
+        return ! $disponibilites->contains(function (Disponibilite $d) use ($debut, $date, $heureDebut, $heureFin) {
+            $dateDebut = $d->date_debut?->toDateString();
+            $dateFin = $d->date_fin?->toDateString();
+            if (($dateDebut && $date < $dateDebut) || ($dateFin && $date > $dateFin)) {
+                return false;
+            }
+            if ($d->nature === 'DISPONIBLE' && (int) $d->jour_semaine !== $debut->isoWeekday()) {
+                return false;
+            }
+
+            return ! $d->heure_debut || ! $d->heure_fin
+                || ($d->heure_debut < $heureFin && $d->heure_fin > $heureDebut);
+        });
+    }
+
     public static function allows(
         Collection $disponibilites,
         Carbon $debut,

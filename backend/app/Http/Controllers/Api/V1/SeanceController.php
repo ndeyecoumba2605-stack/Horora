@@ -8,6 +8,7 @@ use App\Models\Module;
 use App\Models\Promotion;
 use App\Models\Salle;
 use App\Models\SerieSeance;
+use App\Support\Api\PropositionAutomatique;
 use App\Support\Api\TeacherAssignment;
 use App\Support\Api\StudentScheduleConflict;
 use App\Support\Api\GroupVolumeAccounting;
@@ -247,6 +248,10 @@ class SeanceController extends Controller
                     'message' => 'L’utilisateur sélectionné n’est pas un enseignant actif.'
                 ], 422);
             }
+        }
+
+        if ($seance->statut === 'EN_ATTENTE') {
+            return response()->json(['message' => PropositionAutomatique::MESSAGE_EN_ATTENTE], 422);
         }
 
         // Règle appliquée seulement quand on change d'enseignant.
@@ -804,6 +809,7 @@ class SeanceController extends Controller
             $seance->update([
                 'statut' => 'ANNULEE'
             ]);
+            PropositionAutomatique::cloturer((int) $seance->id);
 
             if ($seance->emploiDuTemps->statut === 'PUBLIE') {
                 NotificationDispatcher::send(
