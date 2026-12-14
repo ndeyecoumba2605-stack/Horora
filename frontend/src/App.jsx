@@ -30,6 +30,7 @@ import ResponsableDisponibilites from './pages/responsable/ResponsableDisponibil
 import ResponsableDemandes from './pages/responsable/ResponsableDemandes';
 import ResponsableGroupes from './pages/responsable/ResponsableGroupes';
 import ResponsableReconduire from './pages/responsable/ResponsableReconduire';
+import ResponsableEtudiants from './pages/responsable/ResponsableEtudiants';
 import SallesLibresPage from './pages/shared/SallesLibresPage';
 
 import ScolariteTempsReel from './pages/scolarite/ScolariteTempsReel';
@@ -41,6 +42,7 @@ import AdminUtilisateurs from './pages/admin/AdminUtilisateurs';
 import AdminSalles from './pages/admin/AdminSalles';
 import AdminReferentiel from './pages/admin/AdminReferentiel';
 import AdminStatistiques from './pages/admin/AdminStatistiques';
+import AdminCalendrier from './pages/admin/AdminCalendrier';
 
 export default function App() {
   return (
@@ -89,6 +91,7 @@ export default function App() {
                 <Route path="salles" element={<SallesLibresPage />} />
                 <Route path="demandes" element={<ResponsableDemandes />} />
                 <Route path="groupes" element={<ResponsableGroupes />} />
+                <Route path="etudiants" element={<ResponsableEtudiants />} />
                 <Route path="propositions" element={<PropositionsPage />} />
               </Route>
 
@@ -106,6 +109,7 @@ export default function App() {
                 <Route path="salles" element={<AdminSalles />} />
                 <Route path="referentiel" element={<AdminReferentiel />} />
                 <Route path="statistiques" element={<AdminStatistiques />} />
+                <Route path="calendrier" element={<AdminCalendrier />} />
               </Route>
 
               {/* Pages communes */}
