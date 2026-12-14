@@ -1018,6 +1018,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErreurValidation'
+  /modules/{id}/enseignants:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    get:
+      tags:
+      - Structure
+      summary: Enseignants habilités sur un module (administrateur, responsable de la filière)
+      parameters:
+      - name: type_seance
+        in: query
+        required: false
+        schema:
+          type: string
+          enum: [CM, TD, TP]
+      responses:
+        '200':
+          description: 'data = liste de {id, nom, prenom, email, types}'
+        '403':
+          description: Droit refusé
+        '404':
+          description: Module introuvable
+    put:
+      tags:
+      - Structure
+      summary: Remplace la liste des enseignants habilités
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enseignants]
+              properties:
+                enseignants:
+                  type: array
+                  description: Liste vide pour retirer toutes les habilitations
+                  items:
+                    type: object
+                    required: [enseignant_id]
+                    properties:
+                      enseignant_id:
+                        type: integer
+                      types:
+                        type: array
+                        description: CM, TD et TP si absent
+                        items:
+                          type: string
+                          enum: [CM, TD, TP]
+            example:
+              enseignants:
+              - enseignant_id: 3
+                types: [CM, TD]
+      responses:
+        '200':
+          description: Liste mise à jour, au même format que GET
+        '403':
+          description: Droit refusé
+        '422':
+          description: Utilisateur non enseignant, inactif, en double ou type inconnu
   /periodes-calendrier:
     get:
       tags:
@@ -1266,7 +1329,7 @@ paths:
       tags:
       - Emplois du temps
       summary: Télécharger une grille hebdomadaire d'emploi du temps au format PDF
-      description: 'Les étudiants et enseignants sont déterminés par le jeton authentifié. Le responsable doit préciser un EDT de sa filière et une promotion. L'administrateur doit préciser un EDT. La scolarité ne dispose pas d'une interface de consultation d'EDT dans l'application.'
+      description: 'Les étudiants et enseignants sont déterminés par le jeton authentifié. Le responsable doit préciser un EDT de sa filière et une promotion. L''administrateur doit préciser un EDT. La scolarité ne dispose pas d''une interface de consultation d''EDT dans l''application.'
       x-roles:
       - ADMINISTRATEUR
       - RESPONSABLE

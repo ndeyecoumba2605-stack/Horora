@@ -13,6 +13,7 @@ use App\Models\Notification;
 use App\Models\Promotion;
 use App\Models\Salle;
 use App\Models\User;
+use App\Support\Api\TeacherAssignment;
 use App\Support\Api\SeancePayload;
 use App\Support\Api\StudentScheduleConflict;
 use App\Support\Api\GroupVolumeAccounting;
@@ -316,6 +317,9 @@ class EmploiDuTempsController extends Controller
         if ($enseignant->role !== 'ENSEIGNANT' || !$enseignant->actif) {
             return response()->json(['message' => 'L’enseignant sélectionné est invalide ou inactif.'], 422);
         }
+        if (! TeacherAssignment::allows($enseignant->id, $module->id, $data['type_seance'])) {
+            return TeacherAssignment::refus();
+        }
         $groupeIds = $data['groupe_ids'] ?? [];
         if (!empty($groupeIds)) {
             $groupesValides = DB::table('groupe')
@@ -499,6 +503,9 @@ class EmploiDuTempsController extends Controller
         }
         if ($enseignant->role !== 'ENSEIGNANT' || !$enseignant->actif) {
             return response()->json(['message' => 'L’enseignant sélectionné est invalide ou inactif.'], 422);
+        }
+        if (! TeacherAssignment::allows($enseignant->id, $module->id, $data['type_seance'])) {
+            return TeacherAssignment::refus();
         }
         $groupesValides = $groupes->filter(function (Groupe $groupe) use ($promotion, $module) {
             $moduleCompatible = $promotion->groupes_tp_fixes

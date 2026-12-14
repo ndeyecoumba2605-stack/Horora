@@ -8,6 +8,7 @@ use App\Models\Module;
 use App\Models\Promotion;
 use App\Models\Salle;
 use App\Models\SerieSeance;
+use App\Support\Api\TeacherAssignment;
 use App\Support\Api\StudentScheduleConflict;
 use App\Support\Api\GroupVolumeAccounting;
 use App\Support\Api\ScheduleConflict;
@@ -246,6 +247,13 @@ class SeanceController extends Controller
                     'message' => 'L’utilisateur sélectionné n’est pas un enseignant actif.'
                 ], 422);
             }
+        }
+
+        // Règle appliquée seulement quand on change d'enseignant.
+        if (isset($validated['enseignant_id'])
+            && (int) $validated['enseignant_id'] !== (int) $seance->enseignant_id
+            && ! TeacherAssignment::allows((int) $validated['enseignant_id'], (int) $seance->module_id, $seance->type_seance)) {
+            return TeacherAssignment::refus();
         }
 
         if (isset($validated['salle_id'])) {

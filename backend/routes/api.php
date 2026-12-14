@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\EquipementController;
 use App\Http\Controllers\Api\V1\FiliereController;
 use App\Http\Controllers\Api\V1\GroupeController;
 use App\Http\Controllers\Api\V1\ModuleController;
+use App\Http\Controllers\Api\V1\ModuleEnseignantController;
 use App\Http\Controllers\Api\V1\ModuleGroupeVolumeController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PeriodeCalendrierController;
@@ -110,5 +111,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('promotions/{id}/groupes/repartition', [PromotionController::class, 'repartirGroupes']);
     Route::put('groupes/{id}/etudiants', [GroupeController::class, 'affecterEtudiants']);
     Route::patch('modules/{id}', [ModuleController::class, 'update']);
+    Route::get('modules/{id}/enseignants', [ModuleEnseignantController::class, 'index']);
+    Route::put('modules/{id}/enseignants', [ModuleEnseignantController::class, 'update']);
     Route::patch('modules/{moduleId}/groupes/{groupeId}/volumes', [ModuleGroupeVolumeController::class, 'update']);
 });

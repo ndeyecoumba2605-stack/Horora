@@ -109,6 +109,16 @@ class ConflitOccupationTest extends TestCase
         $copie = $modele->replicate();
         $copie->enseignant_id = $second->id;
         $copie->save();
+        DB::table('enseignant_module')->insert([
+            'enseignant_id' => $second->id,
+            'module_id' => DB::table('module')->where('intitule', 'Bases de données')->value('id'),
+            'type_seance' => 'CM',
+        ]);
+        DB::table('enseignant_module')->insert([
+            'enseignant_id' => $premier->id,
+            'module_id' => DB::table('module')->where('intitule', 'Génie logiciel')->value('id'),
+            'type_seance' => 'CM',
+        ]);
 
         $edt = EmploiDuTemps::create([
             'semestre' => 'TEST-API',

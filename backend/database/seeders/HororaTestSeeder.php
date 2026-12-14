@@ -250,6 +250,15 @@ class HororaTestSeeder extends Seeder
                 ),
             ];
 
+            // Habilitations de démonstration, d'après les séances ci-dessus.
+            foreach ($seances as $seance) {
+                DB::table('enseignant_module')->insertOrIgnore([
+                    'enseignant_id' => $seance->enseignant_id,
+                    'module_id' => $seance->module_id,
+                    'type_seance' => $seance->type_seance,
+                ]);
+            }
+
             Demande::updateOrCreate(
                 [
                     'occupation_id' => $seances[0]->id,
