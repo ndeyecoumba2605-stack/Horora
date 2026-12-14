@@ -1,4 +1,3 @@
-```jsx
 import React, { useEffect, useState } from 'react';
 import api, { apiErrorMessage, asList } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -134,4 +133,4 @@ export default function ModulesParFiliere({ onlyMine = false }) {
       </Modal>
     </>
   );
-}```
+}

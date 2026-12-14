@@ -235,4 +235,4 @@ export default function ModuleVolumeCard({ module, badge, editable = false, modu
       })}
     </div>
   );
-}```
+}
