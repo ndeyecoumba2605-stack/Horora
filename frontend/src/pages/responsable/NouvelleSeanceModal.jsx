@@ -32,6 +32,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
   const [erreurs, setErreurs] = useState([]);
   const [envoi, setEnvoi] = useState(false);
   const [serieHebdomadaire, setSerieHebdomadaire] = useState(false);
+  const [resultatSerie, setResultatSerie] = useState(null);
   // Enseignants habilités pour le module et le type choisis (null = chargement).
   const [habilites, setHabilites] = useState(null);
   const [erreurHabilites, setErreurHabilites] = useState('');
@@ -160,7 +161,11 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
       const indispo = indispoPourDate(dispoEns, date);
       if (indispo) list.push({ niveau: 'error', texte: `Indisponibilité déclarée par l’enseignant${indispo.motif ? ` : « ${indispo.motif} »` : ''}.` });
       const d = dispoPourCreneau(dispoEns, date, creneau);
-      if (!indispo && !d) list.push({ niveau: 'warning', texte: 'Créneau hors disponibilité déclarée par l’enseignant.' });
+      if (!indispo && !d) {
+        list.push(serieHebdomadaire
+          ? { niveau: 'error', texte: 'Aucune disponibilité déclarée par l’enseignant sur ce créneau : la série sera refusée. Choisissez un créneau où il est disponible, ou créez une séance simple.' }
+          : { niveau: 'info', texte: 'Aucune disponibilité déclarée par l’enseignant sur ce créneau : la séance lui sera envoyée pour confirmation et restera « En attente » jusqu’à sa réponse.' });
+      }
       if (d && d.modalite !== 'LES_DEUX' && d.modalite !== form.modalite) {
         list.push({ niveau: 'warning', texte: `Attention modalité : l’enseignant s’est déclaré disponible « ${d.modalite === 'EN_LIGNE' ? 'En ligne uniquement' : 'Présentiel uniquement'} » sur ce créneau.` });
       }
@@ -168,7 +173,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
     if (!enLigne && !sallesLibres.length) list.push({ niveau: 'error', texte: 'Aucune salle libre adaptée sur ce créneau.' });
     if (!form.groupe_ids.length && groupesCompatibles.length) list.push({ niveau: 'warning', texte: 'Aucun groupe choisi : la séance concernera toute la promotion.' });
     return list;
-  }, [module, type, duree, dispoEns, form.enseignant_id, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupesCompatibles.length]);
+  }, [module, type, duree, dispoEns, serieHebdomadaire, form.enseignant_id, form.modalite, form.type_seance, form.groupe_ids, sallesLibres, enLigne, groupesCompatibles.length]);
 
   function toggleGroupe(id) {
     setForm((f) => ({
@@ -209,16 +214,23 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           date_debut: toISODate(date),
         };
         if (form.groupe_ids.length) serieBody.groupe_ids = form.groupe_ids;
-        await api.post(`/emplois-du-temps/${edt.id}/series`, serieBody);
-      } else {
-        if (form.groupe_ids.length) body.groupe_ids = form.groupe_ids;
-        await api.post(`/emplois-du-temps/${edt.id}/seances`, body);
+        const { data: serie } = await api.post(`/emplois-du-temps/${edt.id}/series`, serieBody);
+        toast('Série planifiée', `${module?.intitule} • ${serie?.nombre_seances ?? ''} séance(s)`, 'success');
+        // On garde la fenêtre ouverte pour montrer les dates sautées (fériés, vacances).
+        setResultatSerie(serie || {});
+        return;
       }
-      toast(
-        serieHebdomadaire ? 'Série planifiée' : 'Séance planifiée',
-        `${module?.intitule} • ${JOURS[dayIndex(date)]} ${creneau.label}`,
-        'success',
-      );
+      if (form.groupe_ids.length) body.groupe_ids = form.groupe_ids;
+      const { data: seance } = await api.post(`/emplois-du-temps/${edt.id}/seances`, body);
+      if (seance?.proposition) {
+        toast(
+          'Proposition envoyée à l’enseignant',
+          `${module?.intitule} • ${JOURS[dayIndex(date)]} ${creneau.label} • en attente de sa réponse`,
+          'warning',
+        );
+      } else {
+        toast('Séance planifiée', `${module?.intitule} • ${JOURS[dayIndex(date)]} ${creneau.label}`, 'success');
+      }
       onCreated();
     } catch (err) {
       // 422 ENSEIGNANT_NON_HABILITE : le rattachement a changé entre-temps, on recharge la liste.
@@ -232,6 +244,45 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
     } finally {
       setEnvoi(false);
     }
+  }
+
+  if (resultatSerie) {
+    const sautees = resultatSerie.dates_sautees || [];
+    const nonPlanifiees = Number(resultatSerie.heures_non_planifiees || 0);
+    return (
+      <Modal open onClose={onCreated} title="Série planifiée" subtitle={`${module?.intitule || ''} • ${form.type_seance} • chaque ${JOURS[dayIndex(date)].toLowerCase()} à ${creneau.debut}`} width={560}>
+        <div className="stack" style={{ marginTop: 12 }}>
+          <div className="alert alert-info">
+            {resultatSerie.nombre_seances ?? 0} séance(s) créée(s), soit {Number(resultatSerie.heures_planifiees || 0)} h planifiées.
+          </div>
+          {sautees.length > 0 ? (
+            <div>
+              <p className="label">Dates sautées ({sautees.length})</p>
+              <div className="card card-flush">
+                {sautees.map((d) => (
+                  <div key={d.date} className="list-row">
+                    <span>{formatDate(new Date(`${d.date}T12:00:00`))}</span>
+                    <span className={`badge ${d.type === 'FERIE' ? 'badge-accent' : 'badge-warning'}`}>
+                      {d.type === 'FERIE' ? 'Férié' : d.type === 'VACANCES' ? 'Vacances' : d.type} • {d.libelle}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <p className="page-sub">Aucune date sautée : aucun jour férié ni vacances sur la période.</p>
+          )}
+          {nonPlanifiees > 0 && (
+            <div className="alert alert-warning">
+              {nonPlanifiees} h n’ont pas pu être planifiées avant la fin de l’année scolaire. Ajoutez des séances sur un autre créneau.
+            </div>
+          )}
+          <div className="form-actions">
+            <button type="button" className="btn btn-primary" onClick={onCreated}>Fermer</button>
+          </div>
+        </div>
+      </Modal>
+    );
   }
 
   return (
@@ -325,7 +376,7 @@ export default function NouvelleSeanceModal({ edt, promotion, date, creneau, mod
           </div>
         )}
         {avertissements.map((a) => (
-          <div key={a.texte} className={`alert ${a.niveau === 'error' ? 'alert-error' : 'alert-warning'}`}>{a.texte}</div>
+          <div key={a.texte} className={`alert ${a.niveau === 'error' ? 'alert-error' : a.niveau === 'info' ? 'alert-info' : 'alert-warning'}`}>{a.texte}</div>
         ))}
         {erreurs.map((m) => <div key={m} className="alert alert-error"><strong>Refusé par le serveur :</strong> {m}</div>)}
 
