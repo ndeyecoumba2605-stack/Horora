@@ -3,7 +3,7 @@ import React from 'react';
 export default function KronosLogo({ className = '' }) {
   return (
     <div className={`kronos-logo ${className}`} role="img" aria-label="KRONOS">
-      <span>HOR</span>
+      <span>KR</span>
       <svg viewBox="0 0 48 48" className="kronos-logo__clock" aria-hidden="true">
         <circle cx="24" cy="24" r="20" fill="none" stroke="#f2b632" strokeWidth="5" />
         <path
@@ -15,7 +15,7 @@ export default function KronosLogo({ className = '' }) {
           strokeLinejoin="round"
         />
       </svg>
-      <span>RA</span>
+      <span>NOS</span>
     </div>
   );
 }
