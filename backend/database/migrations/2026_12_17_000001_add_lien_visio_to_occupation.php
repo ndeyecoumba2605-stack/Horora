@@ -22,7 +22,7 @@ return new class extends Migration
         $base = rtrim(config('services.jitsi.url'), '/');
         DB::table('occupation')->where('type', 'SEANCE')->where('en_ligne', true)->orderBy('id')->each(
             fn ($o) => DB::table('occupation')->where('id', $o->id)->update([
-                'lien_visio' => $base.'/Horora'.Str::random(20),
+                'lien_visio' => $base.'/Kronos'.Str::random(20),
             ])
         );
     }

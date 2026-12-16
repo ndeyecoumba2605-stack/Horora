@@ -18,7 +18,7 @@ class EnseignantModuleTest extends TestCase
 
     protected function setUp(): void
     {
-        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'horora_test') {
+        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'kronos_test') {
             $this->markTestSkipped('Lancer avec : php artisan test -c phpunit.pgsql.xml');
         }
 
@@ -27,7 +27,7 @@ class EnseignantModuleTest extends TestCase
 
     private function utilisateur(string $nom): User
     {
-        return User::where('email', "$nom@horora.test")->firstOrFail();
+        return User::where('email', "$nom@kronos.test")->firstOrFail();
     }
 
     private function module(): int

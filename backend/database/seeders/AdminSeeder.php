@@ -21,9 +21,9 @@ class AdminSeeder extends Seeder
 
         User::create([
             'nom' => 'Admin',
-            'prenom' => 'Horora',
-            'email' => 'admin@horora.test',
-            'mot_de_passe' => $motDePasse ?: 'HororaTest2026!',
+            'prenom' => 'Kronos',
+            'email' => 'admin@kronos.test',
+            'mot_de_passe' => $motDePasse ?: 'KronosTest2026!',
             'role' => 'ADMINISTRATEUR',
             'actif' => true,
         ]);

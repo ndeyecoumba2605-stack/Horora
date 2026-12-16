@@ -181,7 +181,7 @@ class EmploiDuTempsPdfController extends Controller
         $label = $edtSelectionne?->filiere?->code
             ?? $promotionSelectionnee?->filiere?->code
             ?? $user->role;
-        $filename = 'HORORA_EDT_' . strtoupper(Str::slug($label, '_')) . '_' . $debut->format('Y-m-d') . '.pdf';
+        $filename = 'KRONOS_EDT_' . strtoupper(Str::slug($label, '_')) . '_' . $debut->format('Y-m-d') . '.pdf';
 
         return response($pdf->output(), 200, [
             'Content-Type' => 'application/pdf',

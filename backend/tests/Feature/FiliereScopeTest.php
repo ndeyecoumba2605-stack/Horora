@@ -81,7 +81,7 @@ class FiliereScopeTest extends TestCase
         $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/users', [
                 'nom' => 'Sans Promotion',
-                'email' => 'sans-promo@horora.test',
+                'email' => 'sans-promo@kronos.test',
                 'mot_de_passe' => 'secret123',
                 'role' => 'ETUDIANT',
             ])
@@ -94,7 +94,7 @@ class FiliereScopeTest extends TestCase
         return User::create([
             'nom' => $role,
             'prenom' => null,
-            'email' => strtolower(str_replace(' ', '-', uniqid($role . '-', true))) . '@horora.test',
+            'email' => strtolower(str_replace(' ', '-', uniqid($role . '-', true))) . '@kronos.test',
             'mot_de_passe' => 'secret123',
             'role' => $role,
             'actif' => true,

@@ -17,7 +17,7 @@ class Occupation extends Model
             // Un lien unique par séance en ligne, retiré au retour en présentiel.
             if ($o->type === 'SEANCE') {
                 if ($o->en_ligne && ! $o->lien_visio) {
-                    $o->lien_visio = rtrim(config('services.jitsi.url'), '/').'/Horora'.Str::random(20);
+                    $o->lien_visio = rtrim(config('services.jitsi.url'), '/').'/Kronos'.Str::random(20);
                 } elseif (! $o->en_ligne) {
                     $o->lien_visio = null;
                 }

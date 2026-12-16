@@ -152,7 +152,7 @@ class ExportsTest extends TestCase
         ]);
         $this->createUser('ETUDIANT', 'Diop', true, [
             'prenom' => 'Awa',
-            'email' => 'awa.diop@horora.test',
+            'email' => 'awa.diop@kronos.test',
             'matricule' => 'MAT-001',
             'promotion_id' => $promotionId,
             'mot_de_passe' => 'password-secret-001',
@@ -160,7 +160,7 @@ class ExportsTest extends TestCase
         ]);
         $inactive = $this->createUser('ETUDIANT', 'Diop', false, [
             'prenom' => 'Moussa',
-            'email' => 'moussa.diop@horora.test',
+            'email' => 'moussa.diop@kronos.test',
             'matricule' => 'MAT-002',
             'promotion_id' => $promotionId,
             'mot_de_passe' => 'password-secret-002',
@@ -170,23 +170,23 @@ class ExportsTest extends TestCase
             'utilisateur_id' => $inactive->id,
             'groupe_id' => $groupeId,
         ]);
-        $this->createUser('ENSEIGNANT', 'Diop', true, ['email' => 'enseignant.diop@horora.test']);
+        $this->createUser('ENSEIGNANT', 'Diop', true, ['email' => 'enseignant.diop@kronos.test']);
 
         $response = $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/exports/users.xlsx?q=Diop&role=ETUDIANT');
 
         $response->assertOk()
             ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-            ->assertDownload('HORORA_Liste_Utilisateurs_2026-12-09.xlsx');
+            ->assertDownload('KRONOS_Liste_Utilisateurs_2026-12-09.xlsx');
 
-        $path = tempnam(sys_get_temp_dir(), 'horora-users-');
+        $path = tempnam(sys_get_temp_dir(), 'kronos-users-');
         try {
             file_put_contents($path, $response->streamedContent());
             $sheet = IOFactory::load($path)->getActiveSheet();
             $rows = $sheet->toArray();
             $values = json_encode($rows, JSON_THROW_ON_ERROR);
 
-            $this->assertSame('HORORA – LISTE DES UTILISATEURS', $sheet->getCell('A1')->getValue());
+            $this->assertSame('KRONOS – LISTE DES UTILISATEURS', $sheet->getCell('A1')->getValue());
             $this->assertSame('Date de création', $sheet->getCell('L3')->getValue());
             $this->assertSame(
                 ['ID', 'Nom', 'Prénom', 'Email', 'Rôle', 'Matricule', 'Filière', 'Promotion', 'Groupe', 'Chef de département', 'Statut du compte', 'Date de création'],
@@ -301,7 +301,7 @@ class ExportsTest extends TestCase
         $response
             ->assertOk()
             ->assertHeader('content-type', 'application/pdf')
-            ->assertHeader('content-disposition', 'attachment; filename="HORORA_EDT_MATH_2026-12-07.pdf"');
+            ->assertHeader('content-disposition', 'attachment; filename="KRONOS_EDT_MATH_2026-12-07.pdf"');
         $this->assertStringStartsWith('%PDF', $response->getContent());
     }
 
@@ -311,7 +311,7 @@ class ExportsTest extends TestCase
         $id = DB::table('utilisateur')->insertGetId(array_merge([
             'nom' => $nom,
             'prenom' => 'Test',
-            'email' => 'user' . $nextUser++ . '@horora.test',
+            'email' => 'user' . $nextUser++ . '@kronos.test',
             'mot_de_passe' => 'test-password',
             'role' => $role,
             'actif' => $actif,

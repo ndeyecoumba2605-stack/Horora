@@ -111,7 +111,7 @@ class UsersExport extends DefaultValueBinder implements FromQuery, WithHeadings,
                 $sheet->insertNewRowBefore(1, 2);
                 $sheet->mergeCells('A1:L1');
                 $sheet->mergeCells('A2:L2');
-                $sheet->setCellValue('A1', 'HORORA – LISTE DES UTILISATEURS');
+                $sheet->setCellValue('A1', 'KRONOS – LISTE DES UTILISATEURS');
                 $sheet->setCellValue('A2', 'Exporté le ' . $generatedAt->format('d/m/Y à H:i'));
                 $sheet->getStyle('A1:L1')->applyFromArray([
                     'font' => ['bold' => true, 'size' => 16, 'color' => ['argb' => 'FFFFFFFF']],

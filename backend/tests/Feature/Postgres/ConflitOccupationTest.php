@@ -20,7 +20,7 @@ class ConflitOccupationTest extends TestCase
     protected function setUp(): void
     {
         // Avant parent::setUp(), pour ne jamais effacer une autre base.
-        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'horora_test') {
+        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'kronos_test') {
             $this->markTestSkipped('Lancer avec : php artisan test -c phpunit.pgsql.xml');
         }
 
@@ -102,9 +102,9 @@ class ConflitOccupationTest extends TestCase
 
     public function test_l_api_repond_409_si_la_salle_est_deja_prise(): void
     {
-        $responsable = User::where('email', 'responsable@horora.test')->firstOrFail();
-        $premier = User::where('email', 'enseignant1@horora.test')->firstOrFail();
-        $second = User::where('email', 'enseignant2@horora.test')->firstOrFail();
+        $responsable = User::where('email', 'responsable@kronos.test')->firstOrFail();
+        $premier = User::where('email', 'enseignant1@kronos.test')->firstOrFail();
+        $second = User::where('email', 'enseignant2@kronos.test')->firstOrFail();
         $modele = Disponibilite::where('enseignant_id', $premier->id)->where('jour_semaine', 1)->firstOrFail();
         $copie = $modele->replicate();
         $copie->enseignant_id = $second->id;

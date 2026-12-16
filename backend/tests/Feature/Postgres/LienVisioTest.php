@@ -17,7 +17,7 @@ class LienVisioTest extends TestCase
 
     protected function setUp(): void
     {
-        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'horora_test') {
+        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'kronos_test') {
             $this->markTestSkipped('Lancer avec : php artisan test -c phpunit.pgsql.xml');
         }
 
@@ -33,7 +33,7 @@ class LienVisioTest extends TestCase
 
     private function utilisateur(string $nom): User
     {
-        return User::where('email', "$nom@horora.test")->firstOrFail();
+        return User::where('email', "$nom@kronos.test")->firstOrFail();
     }
 
     private function url(string $suffixe): string
@@ -68,7 +68,7 @@ class LienVisioTest extends TestCase
         $seconde = $this->postJson($this->url('seances'), $secondeCorps)->assertCreated();
 
         $lien = $premiere->json('lien_visio');
-        $this->assertStringStartsWith('https://meet.jit.si/Horora', $lien);
+        $this->assertStringStartsWith('https://meet.jit.si/Kronos', $lien);
         $this->assertNotSame($lien, $seconde->json('lien_visio'));
     }
 
@@ -90,7 +90,7 @@ class LienVisioTest extends TestCase
 
         $apres = DB::table('occupation')->where('id', $seance->id)->first();
         $this->assertNull($apres->salle_id);
-        $this->assertStringContainsString('/Horora', $apres->lien_visio);
+        $this->assertStringContainsString('/Kronos', $apres->lien_visio);
     }
 
     public function test_les_series_en_ligne_ont_un_lien_par_seance(): void

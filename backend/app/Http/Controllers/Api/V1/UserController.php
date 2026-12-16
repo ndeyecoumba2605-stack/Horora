@@ -133,7 +133,7 @@ class UserController extends Controller
 
         return Excel::download(
             new UsersExport($query, $generatedAt),
-            'HORORA_Liste_Utilisateurs_' . $generatedAt->format('Y-m-d') . '.xlsx'
+            'KRONOS_Liste_Utilisateurs_' . $generatedAt->format('Y-m-d') . '.xlsx'
         );
     }
 

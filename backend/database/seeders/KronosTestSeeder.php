@@ -22,14 +22,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use RuntimeException;
 
-class HororaTestSeeder extends Seeder
+class KronosTestSeeder extends Seeder
 {
-    private const TEST_PASSWORD = 'HororaTest2026!';
+    private const TEST_PASSWORD = 'KronosTest2026!';
 
     public function run(): void
     {
         if (app()->environment('production')) {
-            throw new RuntimeException('HororaTestSeeder ne peut pas être exécuté en production.');
+            throw new RuntimeException('KronosTestSeeder ne peut pas être exécuté en production.');
         }
 
         // Données déjà présentes : on ne les écrase pas.
@@ -46,11 +46,11 @@ class HororaTestSeeder extends Seeder
 
             if (! $administrateur) {
                 throw new RuntimeException(
-                    'HororaTestSeeder exige un compte ADMINISTRATEUR existant; aucun compte n’a été créé ni modifié.'
+                    'KronosTestSeeder exige un compte ADMINISTRATEUR existant; aucun compte n’a été créé ni modifié.'
                 );
             }
 
-            $responsable = $this->user('responsable@horora.test', [
+            $responsable = $this->user('responsable@kronos.test', [
                 'nom' => 'Diallo',
                 'prenom' => 'Aminata',
                 'role' => 'RESPONSABLE',
@@ -60,7 +60,7 @@ class HororaTestSeeder extends Seeder
             ]);
 
             $enseignants = [
-                $this->user('enseignant1@horora.test', [
+                $this->user('enseignant1@kronos.test', [
                     'nom' => 'Ndiaye',
                     'prenom' => 'Moussa',
                     'role' => 'ENSEIGNANT',
@@ -68,7 +68,7 @@ class HororaTestSeeder extends Seeder
                     'promotion_id' => null,
                     'est_chef_departement' => false,
                 ]),
-                $this->user('enseignant2@horora.test', [
+                $this->user('enseignant2@kronos.test', [
                     'nom' => 'Fall',
                     'prenom' => 'Fatou',
                     'role' => 'ENSEIGNANT',
@@ -100,11 +100,11 @@ class HororaTestSeeder extends Seeder
 
             $etudiants = [];
             for ($numero = 1; $numero <= 4; $numero++) {
-                $etudiants[] = $this->user("etudiant{$numero}@horora.test", [
+                $etudiants[] = $this->user("etudiant{$numero}@kronos.test", [
                     'nom' => 'Etudiant',
                     'prenom' => "Test {$numero}",
                     'role' => 'ETUDIANT',
-                    'matricule' => sprintf('HORORA-TEST-%03d', $numero),
+                    'matricule' => sprintf('KRONOS-TEST-%03d', $numero),
                     'promotion_id' => $promotion->id,
                     'est_chef_departement' => false,
                 ]);
@@ -294,7 +294,7 @@ class HororaTestSeeder extends Seeder
                     [
                         'utilisateur_id' => $utilisateur->id,
                         'type' => 'RAPPEL',
-                        'message' => 'Données de test Horora prêtes pour les essais API.',
+                        'message' => 'Données de test Kronos prêtes pour les essais API.',
                     ],
                     [
                         'canal' => 'APPLICATION',

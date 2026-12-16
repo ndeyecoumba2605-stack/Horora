@@ -132,7 +132,7 @@ class EmploiDuTempsDeletionTest extends TestCase
         return User::query()->create([
             'nom' => 'Responsable',
             'prenom' => 'Test',
-            'email' => 'utilisateur' . $nextUser++ . '@horora.test',
+            'email' => 'utilisateur' . $nextUser++ . '@kronos.test',
             'mot_de_passe' => 'test-password',
             'role' => $role,
             'actif' => true,
