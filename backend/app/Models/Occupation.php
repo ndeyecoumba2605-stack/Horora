@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Support\Api\CalendrierScolaire;
 use Carbon\Carbon;
+use Illuminate\Support\Str;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -13,6 +14,14 @@ class Occupation extends Model
     protected static function booted(): void
     {
         static::saving(function (Occupation $o): void {
+            // Un lien unique par séance en ligne, retiré au retour en présentiel.
+            if ($o->type === 'SEANCE') {
+                if ($o->en_ligne && ! $o->lien_visio) {
+                    $o->lien_visio = rtrim(config('services.jitsi.url'), '/').'/Horora'.Str::random(20);
+                } elseif (! $o->en_ligne) {
+                    $o->lien_visio = null;
+                }
+            }
             if ($o->type === 'SEANCE' && $o->statut !== 'ANNULEE' && $o->isDirty('debut')) {
                 CalendrierScolaire::pour((int) $o->promotion_id)->verifier(Carbon::parse($o->debut));
             }
@@ -28,6 +37,7 @@ class Occupation extends Model
         'statut',
         'type_seance',
         'en_ligne',
+        'lien_visio',
         'module_id',
         'promotion_id',
         'edt_id',

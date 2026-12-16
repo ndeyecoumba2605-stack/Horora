@@ -28,6 +28,11 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    // Serveur Jitsi des cours en ligne (public par défaut, ou le vôtre).
+    'jitsi' => [
+        'url' => env('JITSI_URL', 'https://meet.jit.si'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

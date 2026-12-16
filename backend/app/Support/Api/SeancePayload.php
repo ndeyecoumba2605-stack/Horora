@@ -20,6 +20,7 @@ final class SeancePayload
             'statut' => $seance->statut,
             'type_seance' => $seance->type_seance,
             'en_ligne' => (bool) $seance->en_ligne,
+            'lien_visio' => $seance->en_ligne ? $seance->lien_visio : null,
             'module_id' => (int) $seance->module_id,
             'promotion_id' => (int) $seance->promotion_id,
             'edt_id' => (int) $seance->edt_id,
@@ -47,6 +48,7 @@ final class SeancePayload
             'type' => 'SEANCE',
             'statut' => $seance->statut,
             'enLigne' => (bool) $seance->en_ligne,
+            'lienVisio' => $seance->en_ligne ? $seance->lien_visio : null,
             'salle' => $salle ? [
                 'id' => (int) $salle->id,
                 'numero' => $salle->numero,
