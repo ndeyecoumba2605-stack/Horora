@@ -58,7 +58,7 @@ export default function AppLayout() {
           <div className="sidebar-head">
             <div className="brand">
               <div className="brand-logo"><AppIcon name="clock" size={18} /></div>
-              <span className="font-heading brand-name">HORORA</span>
+              <span className="font-heading brand-name">KRONOS</span>
             </div>
             <div className="brand-tag">
               <strong>UAM • Polytech</strong>
@@ -85,7 +85,7 @@ export default function AppLayout() {
         <div className="main-wrap">
           <header className="topbar">
             <div className="topbar-brand">
-              <AppIcon name="clock" size={18} /> <span className="font-heading">HORORA</span>
+              <AppIcon name="clock" size={18} /> <span className="font-heading">KRONOS</span>
               <span className="badge badge-primary hide-mobile" style={{ marginLeft: 8 }}>Espace {roleLabel(role)}</span>
             </div>
 

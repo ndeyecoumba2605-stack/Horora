@@ -9,7 +9,7 @@ export default function NotFoundPage() {
     <div className="card state-card">
       <span className="badge badge-neutral">Erreur 404</span>
       <h2 style={{ fontSize: 20, marginTop: 10 }}>Page introuvable</h2>
-      <p className="page-sub" style={{ marginTop: 6 }}>Cette adresse n’existe pas dans HORORA.</p>
+      <p className="page-sub" style={{ marginTop: 6 }}>Cette adresse n’existe pas dans KRONOS.</p>
       <Link to={homePathFor(user?.role)} className="btn btn-primary" style={{ marginTop: 18 }}>Retour à mon accueil</Link>
     </div>
   );

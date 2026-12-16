@@ -104,7 +104,7 @@ export default function AdminUtilisateurs() {
         },
         responseType: 'blob',
       });
-      downloadResponse(response, 'HORORA_Liste_Utilisateurs.xlsx');
+      downloadResponse(response, 'KRONOS_Liste_Utilisateurs.xlsx');
       toast('Export terminé', 'La liste des utilisateurs a été téléchargée.', 'success');
     } catch (err) {
       toast('Export impossible', await downloadErrorMessage(err, 'Le téléchargement a échoué.'), 'error');
@@ -118,7 +118,7 @@ export default function AdminUtilisateurs() {
 
   return (
     <>
-      <PageHeader title="Utilisateurs & rôles" subtitle="Chaque rôle n’a accès qu’à son propre espace dans HORORA.">
+      <PageHeader title="Utilisateurs & rôles" subtitle="Chaque rôle n’a accès qu’à son propre espace dans KRONOS.">
         <button type="button" className="btn btn-outline" onClick={exporter} disabled={exporting}>
           {exporting ? 'Exportation…' : 'Exporter en Excel'}
         </button>

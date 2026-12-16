@@ -1,6 +1,6 @@
 import { apiErrorMessage } from './api';
 
-export function downloadResponse(response, fallbackFilename = 'horora-export') {
+export function downloadResponse(response, fallbackFilename = 'kronos-export') {
   const disposition = response.headers?.['content-disposition'] || '';
   const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
   const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1];

@@ -144,7 +144,7 @@
   text-align: center;
 }
 
-.horora-logo {
+.kronos-logo {
   display: inline-flex;
   align-items: center;
   font-size: 56px;
@@ -154,7 +154,7 @@
   color: var(--navy);
 }
 
-.horora-logo__clock {
+.kronos-logo__clock {
   width: 0.82em;
   height: 0.82em;
   margin: 0 0.02em;

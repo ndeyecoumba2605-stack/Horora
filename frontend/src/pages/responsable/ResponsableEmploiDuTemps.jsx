@@ -197,7 +197,7 @@ export default function ResponsableEmploiDuTemps() {
         },
         responseType: 'blob',
       });
-      downloadResponse(response, 'HORORA_Emploi_du_temps.pdf');
+      downloadResponse(response, 'KRONOS_Emploi_du_temps.pdf');
       toast('Téléchargement prêt', 'L’emploi du temps a été exporté en PDF.', 'success');
     } catch (err) {
       toast('Export PDF impossible', await downloadErrorMessage(err, 'Le téléchargement a échoué.'), 'error');

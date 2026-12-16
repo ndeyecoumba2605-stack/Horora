@@ -15,7 +15,7 @@ export default function ProfilPage() {
   return (
     <div className="card" style={{ maxWidth: 640 }}>
       <h1>Mon profil</h1>
-      <p className="page-sub" style={{ marginTop: 2 }}>Informations de votre compte HORORA.</p>
+      <p className="page-sub" style={{ marginTop: 2 }}>Informations de votre compte KRONOS.</p>
       <div className="stack" style={{ marginTop: 18 }}>
         {lignes.map(([label, value]) => (
           <div key={label} className="item-box">

@@ -1,8 +1,8 @@
 import axios from 'axios';
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-const TOKEN_KEY = 'horora_token';
-const USER_KEY = 'horora_user';
+const TOKEN_KEY = 'kronos_token';
+const USER_KEY = 'kronos_user';
 
 const api = axios.create({
   baseURL: API_BASE_URL,

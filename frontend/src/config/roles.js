@@ -1,5 +1,5 @@
 // =========================================================================
-// Rôles HORORA : chaque rôle a SON espace (préfixe d'URL) et SON menu.
+// Rôles KRONOS : chaque rôle a SON espace (préfixe d'URL) et SON menu.
 // Un utilisateur ne voit que le menu de son rôle et toute URL d'un autre
 // espace affiche « Accès refusé » (voir routes/guards.jsx).
 // Les codes de rôle sont ceux de la base (table utilisateur.role).

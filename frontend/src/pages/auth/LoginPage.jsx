@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import HororaLogo from '../../components/HororaLogo';
+import KronosLogo from '../../components/KronosLogo';
 import {
   ArabesqueCorner,
   CampusSilhouette,
@@ -97,7 +97,7 @@ export default function LoginPage({ onSuccess }) {
 
         <div className="login__content">
           <div className="login__brand">
-            <HororaLogo />
+            <KronosLogo />
             <p className="login__brand-univ">Université Amadou Mahtar Mbow</p>
             <p className="login__brand-sub">PLATEFORME DE GESTION UNIVERSITAIRE</p>
             <span className="login__sep"><i /><i /></span>
@@ -107,7 +107,7 @@ export default function LoginPage({ onSuccess }) {
             <div className="login__card-head">
               <CapIcon width={30} height={30} className="login__cap" />
               <h1>
-                Bienvenue sur <span>HORORA</span>
+                Bienvenue sur <span>KRONOS</span>
               </h1>
               <p>Connectez-vous pour accéder à votre espace</p>
             </div>
