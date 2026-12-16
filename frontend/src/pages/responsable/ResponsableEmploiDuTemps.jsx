@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { CRENEAUX, JOURS, formatDate, formatPlage, libelleSemaine, lundiDepuis, startOfWeek, weekRange } from '../../utils/dates';
 import { dispoPourCreneau, indispoPourDate } from '../../utils/disponibilites';
 import { downloadErrorMessage, downloadResponse } from '../../services/download';
+import LienVisio from '../../components/ui/LienVisio';
 
 const nomComplet = (u) => (u ? [u.prenom, u.nom].filter(Boolean).join(' ') : '—');
 
@@ -419,6 +420,7 @@ export default function ResponsableEmploiDuTemps() {
               </div>
               <p style={{ fontWeight: 700 }}>{mod?.intitule || `Module ${detail.module_id}`}</p>
               <p className="page-sub">{JOURS[(new Date(detail.debut).getDay() + 6) % 7]} {formatDate(detail.debut)} • {formatPlage(detail.debut, detail.fin)}</p>
+              {detail.en_ligne && detail.statut !== 'ANNULEE' && <LienVisio lien={detail.lien_visio} copier />}
               <p style={{ fontSize: 13 }}>{cible} • {nomComplet(ens)} • <strong>{lieu}</strong></p>
               <div className="form-actions" style={{ marginTop: 8 }}>
                 <button type="button" className="btn btn-outline" onClick={() => setDetail(null)}>Fermer</button>

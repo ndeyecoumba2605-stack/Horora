@@ -1,4 +1,5 @@
 import React from 'react';
+import LienVisio from './LienVisio';
 import { cibleLabel, isPromoComplete, lieuLabel, moduleLabel, typeSeance } from '../../utils/seances';
 
 // Case d'emploi du temps (vue étudiant / enseignant), même rendu que les maquettes.
@@ -17,6 +18,7 @@ export default function EventCell({ event, showEnseignant = false }) {
       <div className="ev-sub" style={{ fontWeight: 600, color: online ? 'var(--success)' : 'var(--ink)' }}>
         {lieuLabel(event)}
       </div>
+      {online && !cancelled && <LienVisio lien={event.lienVisio} compact />}
       {cancelled && <span className="badge badge-accent" style={{ marginTop: 4 }}>Annulée</span>}
     </div>
   );

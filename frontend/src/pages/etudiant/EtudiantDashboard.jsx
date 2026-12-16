@@ -6,6 +6,7 @@ import { useApi } from '../../hooks/useApi';
 import { EmptyState, ErrorState, Loader } from '../../components/ui/States';
 import { formatPlage, jourLabel, startOfWeek, weekRange } from '../../utils/dates';
 import { cibleLabel, isPromoComplete, lieuLabel, moduleLabel, statutBadge, typeSeance } from '../../utils/seances';
+import LienVisio from '../../components/ui/LienVisio';
 
 export default function EtudiantDashboard() {
   const { user } = useAuth();
@@ -51,7 +52,10 @@ export default function EtudiantDashboard() {
                       {s.enseignant?.nom || 'Enseignant'} • <strong>{lieuLabel(s)}</strong>
                     </p>
                   </div>
-                  <span className={`badge ${st.className}`}>{st.label}</span>
+                  <div className="stack" style={{ alignItems: 'flex-end', gap: 6 }}>
+                    <span className={`badge ${st.className}`}>{st.label}</span>
+                    {s.enLigne && s.statut !== 'ANNULEE' && <LienVisio lien={s.lienVisio} />}
+                  </div>
                 </div>
               );
             })}
