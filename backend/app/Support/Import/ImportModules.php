@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Support\Import;
+
+use App\Models\Module;
+use Illuminate\Support\Facades\DB;
+
+class ImportModules extends Importeur
+{
+    private array $vues = [];
+
+    public static function cle(): string { return 'modules'; }
+
+    public static function libelle(): string { return 'Modules (maquette)'; }
+
+    public static function description(): string { return 'Crée les modules d’une filière avec leurs volumes horaires par groupe.'; }
+
+    public static function colonnes(): array
+    {
+        return [
+            self::col('filiere_code', true, 'Code d’une filière existante', 'GL'),
+            self::col('intitule', true, 'Intitulé du module', 'Bases de données'),
+            self::col('volume_cm', true, 'Heures de CM', '20'),
+            self::col('volume_td', true, 'Heures de TD', '10'),
+            self::col('volume_tp', true, 'Heures de TP', '10'),
+            self::col('duree_seance', true, 'Durée d’une séance en heures (entier)', '2'),
+        ];
+    }
+
+    protected function analyser(array $l, int $numero): array
+    {
+        $filiere = $this->filiere($this->texte($l, 'filiere_code'));
+        $intitule = $this->texte($l, 'intitule');
+        $volumes = [$this->entier($l, 'volume_cm'), $this->entier($l, 'volume_td'), $this->entier($l, 'volume_tp')];
+        $duree = $this->entier($l, 'duree_seance');
+
+        if (! $filiere) {
+            return $this->erreur('Filière inconnue : '.($this->texte($l, 'filiere_code') ?? '(vide)').'.');
+        }
+        if ($intitule === null || mb_strlen($intitule) > 200) {
+            return $this->erreur('L’intitulé est obligatoire (200 caractères au plus).');
+        }
+        foreach ($volumes as $v) {
+            if (! is_int($v) || $v < 0) {
+                return $this->erreur('Les volumes CM, TD et TP doivent être des entiers positifs ou nuls.');
+            }
+        }
+        if (array_sum($volumes) <= 0) {
+            return $this->erreur('La somme des volumes horaires doit être supérieure à zéro.');
+        }
+        if (! is_int($duree) || $duree < 1) {
+            return $this->erreur('La durée d’une séance doit être un entier d’au moins 1 heure.');
+        }
+        if (DB::table('module')->where('filiere_id', $filiere->id)->whereRaw('LOWER(intitule) = ?', [mb_strtolower($intitule)])->exists()) {
+            return ['ignore' => 'Module déjà existant dans cette filière.'];
+        }
+        $cle = $filiere->id.'|'.mb_strtolower($intitule);
+        if (isset($this->vues[$cle])) {
+            return $this->erreur("Ce module apparaît déjà à la ligne {$this->vues[$cle]}.");
+        }
+        $this->vues[$cle] = $numero;
+
+        return [
+            'apercu' => ['filiere' => $filiere->code, 'intitule' => $intitule, 'volumes' => implode('/', $volumes)],
+            'ecrire' => fn () => Module::create([
+                'filiere_id' => $filiere->id, 'intitule' => $intitule, 'volume_cm' => $volumes[0], 'volume_td' => $volumes[1],
+                'volume_tp' => $volumes[2], 'duree_seance' => $duree,
+            ]),
+        ];
+    }
+}

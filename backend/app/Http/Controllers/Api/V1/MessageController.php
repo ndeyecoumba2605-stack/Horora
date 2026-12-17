@@ -150,10 +150,15 @@ class MessageController extends Controller
         // Seuls les formats sûrs s'affichent dans la page ; le reste se télécharge.
         $inline = $request->boolean('inline') && in_array($piece->type_mime, self::INLINE, true);
 
-        return Storage::disk('local')->response($piece->chemin, $piece->nom, [
+        $headers = [
             'Content-Type' => $piece->type_mime,
             'X-Content-Type-Options' => 'nosniff',
-        ], $inline ? 'inline' : 'attachment');
+        ];
+        $path = Storage::disk('local')->path($piece->chemin);
+
+        return $inline
+            ? response()->file($path, $headers)
+            : response()->download($path, $piece->nom, $headers);
     }
 
     // ----- Outils -----
