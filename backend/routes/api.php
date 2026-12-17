@@ -11,6 +11,9 @@ use App\Http\Controllers\Api\V1\EquipementController;
 use App\Http\Controllers\Api\V1\FiliereController;
 use App\Http\Controllers\Api\V1\GroupeController;
 use App\Http\Controllers\Api\V1\ModuleController;
+use App\Http\Controllers\Api\V1\MessagerieController;
+use App\Http\Controllers\Api\V1\ImportController;
+use App\Http\Controllers\Api\V1\MessageController;
 use App\Http\Controllers\Api\V1\AnneeScolaireController;
 use App\Http\Controllers\Api\V1\FiliereEtudiantController;
 use App\Http\Controllers\Api\V1\ModuleEnseignantController;
@@ -26,7 +29,8 @@ use App\Http\Controllers\Api\V1\StatistiqueController;
 use App\Http\Controllers\Api\V1\UserController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
+
+Route::post('auth/login', [AuthController::class, 'login']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout']);
@@ -65,6 +69,22 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('periodes-calendrier', [PeriodeCalendrierController::class, 'index']);
     Route::post('periodes-calendrier', [PeriodeCalendrierController::class, 'store']);
     Route::delete('periodes-calendrier/{id}', [PeriodeCalendrierController::class, 'destroy']);
+    Route::get('messagerie/contacts', [MessagerieController::class, 'contacts']);
+    Route::get('conversations', [MessagerieController::class, 'index']);
+    Route::get('conversations/non-lus', [MessagerieController::class, 'nonLus']);
+    Route::post('conversations', [MessagerieController::class, 'store']);
+    Route::get('conversations/{id}/messages', [MessagerieController::class, 'messages']);
+    Route::post('conversations/{id}/messages', [MessagerieController::class, 'envoyer'])->middleware('throttle:30,1');
+    Route::post('conversations/{id}/lu', [MessagerieController::class, 'lu']);
+    Route::post('conversations/{id}/sondages', [MessageController::class, 'creerSondage'])->middleware('throttle:10,1');
+    Route::patch('messages/{id}', [MessageController::class, 'modifier']);
+    Route::delete('messages/{id}', [MessageController::class, 'supprimer']);
+    Route::post('messages/{id}/vote', [MessageController::class, 'voter']);
+    Route::post('messages/{id}/cloturer', [MessageController::class, 'cloturer']);
+    Route::get('pieces-jointes/{id}', [MessageController::class, 'fichier']);
+    Route::get('imports/types', [ImportController::class, 'types']);
+    Route::get('imports/{type}/modele', [ImportController::class, 'modele']);
+    Route::post('imports/{type}', [ImportController::class, 'importer'])->middleware('throttle:20,1');
     Route::get('annees-scolaires', [AnneeScolaireController::class, 'index']);
     Route::post('annees-scolaires', [AnneeScolaireController::class, 'store']);
     Route::patch('annees-scolaires/{id}', [AnneeScolaireController::class, 'update']);

@@ -1163,6 +1163,262 @@ paths:
           description: Droit refusé
         '422':
           description: Données invalides
+  /messagerie/contacts:
+    get:
+      tags:
+      - Messagerie
+      summary: 'Personnes et groupes que je peux contacter'
+      description: 'Réponse data : type, libelle et utilisateur_id, promotion_id ou enseignant_id à renvoyer tels quels à POST /conversations.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /conversations:
+    get:
+      tags:
+      - Messagerie
+      summary: 'Mes conversations'
+      description: 'Réponse data triée par activité : id, type, titre, peut_ecrire, non_lus, dernier_message.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+    post:
+      tags:
+      - Messagerie
+      summary: 'Créer ou retrouver une conversation'
+      description: 'Types RESP_PROF (utilisateur_id), GROUPE_PROMO (promotion_id, responsable), DELEGUE_PROF (promotion_id et enseignant_id, délégué). 201 si créée, 200 si elle existait.'
+      responses:
+        '201':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /conversations/non-lus:
+    get:
+      tags:
+      - Messagerie
+      summary: 'Total de messages non lus'
+      description: 'Réponse {total}. Léger : à appeler toutes les 5 secondes pour le badge.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /conversations/{id}/messages:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    get:
+      tags:
+      - Messagerie
+      summary: 'Lire les messages'
+      description: 'Sans paramètre : les 50 derniers. apres_id : seulement les nouveaux (actualisation). Avec apres_id et depuis (la valeur serveur_at reçue au tour précédent), modifies contient aussi les anciens messages modifiés, supprimés ou dont le sondage a reçu un vote. avant_id : historique plus ancien. limite : 1 à 100. Réponse : data, modifies, peut_ecrire, serveur_at.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+    post:
+      tags:
+      - Messagerie
+      summary: 'Envoyer un message'
+      description: 'Texte (contenu, 2000 caractères au plus) et/ou fichiers (fichiers[], 3 au plus, 5 Mo chacun ; pdf, jpg, jpeg, png, webp, doc, docx, xls, xlsx, ppt, pptx, txt, csv) en multipart/form-data. 30 messages par minute au maximum.'
+      responses:
+        '201':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /conversations/{id}/lu:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    post:
+      tags:
+      - Messagerie
+      summary: 'Marquer la conversation comme lue'
+      description: 'Aucun corps. Réponse {lu_jusqua}.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /messages/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    patch:
+      tags:
+      - Messagerie
+      summary: 'Modifier mon message'
+      description: 'Corps contenu. Seul l auteur, messages texte. Réponse : le message avec modifie=true.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+    delete:
+      tags:
+      - Messagerie
+      summary: 'Supprimer un message'
+      description: 'L auteur, ou le responsable dans le groupe de sa promotion. Supprime aussi les fichiers. Réponse : le message avec supprime=true et contenu null.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /messages/{id}/vote:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    post:
+      tags:
+      - Messagerie
+      summary: 'Voter à un sondage'
+      description: 'Corps option_ids (liste). Remplace mon vote ; liste vide pour le retirer. Un seul choix sauf choix_multiple. Réponse : le message avec les résultats.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /messages/{id}/cloturer:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    post:
+      tags:
+      - Messagerie
+      summary: 'Clore un sondage'
+      description: 'Auteur ou responsable du groupe.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /conversations/{id}/sondages:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    post:
+      tags:
+      - Messagerie
+      summary: 'Lancer un sondage'
+      description: 'Groupe de promotion, par le responsable. Corps question, options (2 à 8), choix_multiple et cloture_at facultatifs.'
+      responses:
+        '201':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /pieces-jointes/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+    get:
+      tags:
+      - Messagerie
+      summary: 'Télécharger un fichier joint'
+      description: 'Avec jeton. ?inline=1 pour afficher images et PDF dans la page ; sinon téléchargement.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Accès refusé
+        '422':
+          description: Données invalides
+  /imports/types:
+    get:
+      tags:
+      - Import
+      summary: Types de données importables (administrateur)
+      description: 'Réponse data, dans l ordre conseillé : type, libelle, description et colonnes (nom, requis, description, exemple). Ordre : utilisateurs (personnel), filieres, promotions, utilisateurs (étudiants), modules, habilitations, groupes, annees, periodes, salles.'
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Réservé à l administrateur
+  /imports/{type}/modele:
+    parameters:
+    - name: type
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [utilisateurs, filieres, promotions, modules, habilitations, groupes, annees, periodes, salles]
+    get:
+      tags:
+      - Import
+      summary: Télécharger le modèle de fichier
+      description: 'Paramètre format : xlsx (défaut) ou csv. Contient les en-têtes et une ligne d exemple ; le xlsx a une feuille Aide.'
+      responses:
+        '200':
+          description: Fichier
+        '404':
+          description: Type inconnu
+  /imports/{type}:
+    parameters:
+    - name: type
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      tags:
+      - Import
+      summary: Importer un fichier (xlsx ou csv, 5 Mo, 5000 lignes)
+      description: 'multipart/form-data : fichier et simulation (1 par défaut). Avec simulation=1 rien n est enregistré et la réponse contient total, a_creer, ignorees, erreurs (ligne, message), apercu et valide. Avec simulation=0, tout est enregistré seulement s il n y a aucune erreur (sinon 422 IMPORT_REFUSE avec le même rapport) ; identifiants liste les mots de passe temporaires générés, affichés une seule fois. Les lignes déjà existantes sont ignorées. Listes dans une cellule : séparées par |.'
+      responses:
+        '200':
+          description: Rapport
+        '403':
+          description: Réservé à l administrateur
+        '422':
+          description: Fichier invalide ou import refusé
   /periodes-calendrier:
     get:
       tags:
