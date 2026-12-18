@@ -59,6 +59,15 @@ class KronosTestSeeder extends Seeder
                 'est_chef_departement' => true,
             ]);
 
+            $scolarite = $this->user('scolarite@kronos.test', [
+                'nom' => 'Scolarité',
+                'prenom' => 'Test',
+                'role' => 'SCOLARITE',
+                'matricule' => null,
+                'promotion_id' => null,
+                'est_chef_departement' => false,
+            ]);
+
             $enseignants = [
                 $this->user('enseignant1@kronos.test', [
                     'nom' => 'Ndiaye',

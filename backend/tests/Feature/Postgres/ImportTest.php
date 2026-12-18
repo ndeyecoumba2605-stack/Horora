@@ -1,0 +1,175 @@
+<?php
+
+namespace Tests\Feature\Postgres;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Tests\TestCase;
+
+class ImportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected $seed = true;
+
+    protected function setUp(): void
+    {
+        if (getenv('DB_CONNECTION') !== 'pgsql' || getenv('DB_DATABASE') !== 'kronos_test') {
+            $this->markTestSkipped('Lancer avec : php artisan test -c phpunit.pgsql.xml');
+        }
+
+        parent::setUp();
+        Sanctum::actingAs(User::where('role', 'ADMINISTRATEUR')->firstOrFail());
+    }
+
+    private function csv(array $lignes): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent('import.csv', implode("\n", array_map(fn ($l) => implode(';', $l), $lignes)));
+    }
+
+    private function envoyer(string $type, UploadedFile $fichier, bool $simulation)
+    {
+        return $this->post("/api/v1/imports/$type", ['fichier' => $fichier, 'simulation' => $simulation ? '1' : '0'], ['Accept' => 'application/json']);
+    }
+
+    private function compte(string $table): int
+    {
+        return DB::table($table)->count();
+    }
+
+    public function test_reserve_a_l_administrateur_et_liste_des_types(): void
+    {
+        $this->getJson('/api/v1/imports/types')->assertOk()->assertJsonCount(9, 'data')
+            ->assertJsonPath('data.0.type', 'utilisateurs');
+        Sanctum::actingAs(User::where('email', 'responsable@kronos.test')->first());
+        $this->getJson('/api/v1/imports/types')->assertForbidden();
+        $this->envoyer('salles', $this->csv([['numero', 'type', 'capacite'], ['Z1', 'SALLE', '10']]), true)->assertForbidden();
+    }
+
+    public function test_modeles_xlsx_et_csv(): void
+    {
+        $this->get('/api/v1/imports/salles/modele')->assertOk()->assertDownload('modele_import_salles.xlsx');
+        $csv = $this->get('/api/v1/imports/salles/modele?format=csv')->assertOk()->streamedContent();
+        $this->assertStringContainsString('"numero";"type";"capacite"', $csv);
+        $this->get('/api/v1/imports/inconnu/modele')->assertNotFound();
+    }
+
+    public function test_salles_simulation_puis_import_puis_reimport(): void
+    {
+        $avant = $this->compte('salle');
+        $fichier = fn () => $this->csv([
+            ['numero', 'type', 'capacite', 'equipements', 'accessible_pmr'],
+            ['B101', 'SALLE', '40', 'Vidéoprojecteur|Tableau', 'oui'],
+            ['B102', 'labo', '20', 'Ordinateurs', 'non'],
+        ]);
+
+        $this->envoyer('salles', $fichier(), true)->assertOk()
+            ->assertJsonPath('a_creer', 2)->assertJsonPath('importe', false)->assertJsonPath('valide', true);
+        $this->assertSame($avant, $this->compte('salle'));
+
+        $this->envoyer('salles', $fichier(), false)->assertOk()->assertJsonPath('importe', true);
+        $this->assertSame($avant + 2, $this->compte('salle'));
+        $this->assertSame(2, DB::table('salle_equipement')->whereIn('salle_id', DB::table('salle')->where('numero', 'B101')->pluck('id'))->count());
+
+        $this->envoyer('salles', $fichier(), false)->assertOk()
+            ->assertJsonPath('a_creer', 0)->assertJsonCount(2, 'ignorees');
+    }
+
+    public function test_une_erreur_bloque_tout_et_indique_les_lignes(): void
+    {
+        $avant = $this->compte('salle');
+        $fichier = $this->csv([
+            ['numero', 'type', 'capacite'],
+            ['C1', 'SALLE', '30'],
+            ['C2', 'CAVE', '30'],
+            ['C1', 'SALLE', '30'],
+            ['C3', 'AMPHI', 'beaucoup'],
+        ]);
+
+        $this->envoyer('salles', $fichier, true)->assertOk()->assertJsonPath('valide', false)
+            ->assertJsonPath('erreurs.0.ligne', 3)->assertJsonPath('erreurs.1.ligne', 4)->assertJsonPath('erreurs.2.ligne', 5);
+        $this->envoyer('salles', $this->csv([['numero', 'type', 'capacite'], ['C1', 'SALLE', '30'], ['C2', 'CAVE', '30']]), false)
+            ->assertUnprocessable()->assertJsonPath('code', 'IMPORT_REFUSE');
+        $this->assertSame($avant, $this->compte('salle'));
+    }
+
+    public function test_utilisateurs_mot_de_passe_genere_et_controles(): void
+    {
+        $entete = ['nom', 'prenom', 'email', 'role', 'mot_de_passe', 'matricule', 'filiere_code', 'promotion'];
+        $bon = $this->csv([$entete,
+            ['Sow', 'Awa', 'awa.sow@kronos.test', 'ENSEIGNANT', '', '', '', ''],
+            ['Ba', 'Omar', 'omar.ba@kronos.test', 'ETUDIANT', 'Secret2026!', 'IMP-001', 'INFO-TEST', 'Licence 3'],
+            ['Ndiaye', 'Moussa', 'enseignant1@kronos.test', 'ENSEIGNANT', '', '', '', ''],
+        ]);
+        $reponse = $this->envoyer('utilisateurs', $bon, false)->assertOk()
+            ->assertJsonPath('a_creer', 2)->assertJsonCount(1, 'ignorees')->assertJsonCount(1, 'identifiants');
+
+        $mdp = $reponse->json('identifiants.0.mot_de_passe_temporaire');
+        $awa = User::where('email', 'awa.sow@kronos.test')->firstOrFail();
+        $this->assertTrue(Hash::check($mdp, $awa->mot_de_passe));
+        $omar = User::where('email', 'omar.ba@kronos.test')->firstOrFail();
+        $this->assertSame('IMP-001', $omar->matricule);
+        $this->assertNotNull($omar->promotion_id);
+
+        $mauvais = $this->csv([$entete,
+            ['X', '', 'pas-un-email', 'ENSEIGNANT', '', '', '', ''],
+            ['Y', '', 'y@kronos.test', 'PIRATE', '', '', '', ''],
+            ['Z', '', 'z@kronos.test', 'ETUDIANT', '', '', '', ''],
+            ['W', '', 'w@kronos.test', 'ENSEIGNANT', 'court', '', '', ''],
+            ['V', '', 'v@kronos.test', 'ENSEIGNANT', '', 'M-1', '', ''],
+            ['U', '', 'u@kronos.test', 'ENSEIGNANT', '', '', '', ''],
+            ['U2', '', 'u@kronos.test', 'ENSEIGNANT', '', '', '', ''],
+        ]);
+        $this->envoyer('utilisateurs', $mauvais, true)->assertOk()->assertJsonPath('valide', false)->assertJsonCount(6, 'erreurs');
+    }
+
+    public function test_chaine_complete_filieres_promotions_modules_habilitations_groupes_annees_periodes(): void
+    {
+        $this->envoyer('filieres', $this->csv([['code', 'nom', 'responsable_email'], ['IA', 'Intelligence artificielle', 'responsable@kronos.test']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->envoyer('promotions', $this->csv([['filiere_code', 'nom', 'annee', 'effectif'], ['ia', 'Master 1', '2026-2027', '30']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->envoyer('modules', $this->csv([['filiere_code', 'intitule', 'volume_cm', 'volume_td', 'volume_tp', 'duree_seance'], ['IA', 'Apprentissage', '12', '6', '6', '2']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->envoyer('habilitations', $this->csv([['enseignant_email', 'filiere_code', 'module', 'types'], ['enseignant1@kronos.test', 'IA', 'Apprentissage', 'CM|TD']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->assertSame(2, DB::table('enseignant_module')->where('module_id', DB::table('module')->where('intitule', 'Apprentissage')->value('id'))->count());
+
+        $this->envoyer('annees', $this->csv([['filiere_code', 'promotion', 'date_debut', 'date_fin_estimee'], ['IA', 'Master 1', '01/10/2026', '31/07/2027']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->assertSame('2026-10-01', substr(DB::table('annees_scolaires')->orderByDesc('id')->value('date_debut'), 0, 10));
+        $this->envoyer('annees', $this->csv([['filiere_code', 'promotion', 'date_debut', 'date_fin_estimee'], ['INFO-TEST', 'Licence 3', '2027-01-01', '2027-12-31']]), true)
+            ->assertOk()->assertJsonPath('a_creer', 0)->assertJsonCount(1, 'ignorees');
+        $this->envoyer('annees', $this->csv([['filiere_code', 'promotion', 'libelle', 'date_debut', 'date_fin_estimee'], ['INFO-TEST', 'Licence 3', '2027-2028', '2027-10-01', '2028-07-31']]), true)
+            ->assertOk()->assertJsonPath('valide', false);
+
+        $this->envoyer('periodes', $this->csv([['type', 'debut', 'fin', 'libelle'], ['FERIE', '04/04/2027', '04/04/2027', 'Indépendance'], ['VACANCES', '2027-08-01', '2027-08-31', 'Été']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->assertSame(2, DB::table('periode_calendrier')->where('libelle', 'Indépendance')->orWhere('libelle', 'Été')->count());
+
+        $this->envoyer('groupes', $this->csv([['filiere_code', 'promotion', 'groupe', 'matricule'], ['INFO-TEST', 'Licence 3', 'TP-Import', 'KRONOS-TEST-001'], ['INFO-TEST', 'Licence 3', 'TP-Import', 'KRONOS-TEST-002']]), true)
+            ->assertOk()->assertJsonPath('a_creer', 2);
+    }
+
+    public function test_fichier_xlsx_avec_nombres_et_fichiers_invalides(): void
+    {
+        $classeur = new Spreadsheet();
+        $classeur->getActiveSheet()->fromArray([['numero', 'type', 'capacite'], [101, 'SALLE', 50]]);
+        $chemin = tempnam(sys_get_temp_dir(), 'imp').'.xlsx';
+        (new Xlsx($classeur))->save($chemin);
+
+        $this->envoyer('salles', new UploadedFile($chemin, 'salles.xlsx', null, null, true), false)->assertOk()->assertJsonPath('importe', true);
+        $this->assertDatabaseHas('salle', ['numero' => '101', 'capacite' => 50]);
+
+        $this->envoyer('salles', $this->csv([['numero', 'type'], ['D1', 'SALLE']]), true)
+            ->assertUnprocessable()->assertJsonPath('erreurs.fichier.0', 'Colonnes obligatoires absentes : capacite.');
+        $this->envoyer('salles', $this->csv([['numero', 'type', 'capacite']]), true)->assertUnprocessable();
+        $this->envoyer('salles', UploadedFile::fake()->createWithContent('x.txt', 'abc'), true)->assertUnprocessable();
+    }
+}
