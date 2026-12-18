@@ -18,6 +18,12 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  // Envoi de fichiers : on retire le Content-Type JSON par défaut pour que le
+  // navigateur fixe lui-même multipart/form-data avec la bonne frontière.
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    config.headers.delete?.('Content-Type');
+    delete config.headers['Content-Type'];
+  }
   return config;
 });
 

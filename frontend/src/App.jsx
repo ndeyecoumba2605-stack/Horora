@@ -2,12 +2,13 @@ import React from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './components/ui/Toast';
-import { NOTIFICATION_ROLES } from './config/roles';
+import { MESSAGERIE_ROLES, NOTIFICATION_ROLES } from './config/roles';
 import { RedirectIfAuthenticated, RequireAuth, RequireRole, RoleHomeRedirect } from './routes/guards';
 import AppLayout from './layouts/AppLayout';
 import LoginPage from './pages/auth/LoginPage';
 
 import NotificationsPage from './pages/common/NotificationsPage';
+import MessageriePage from './pages/common/MessageriePage';
 import PropositionsPage from './pages/common/PropositionsPage';
 import ProfilPage from './pages/common/ProfilPage';
 import NotFoundPage from './pages/common/NotFoundPage';
@@ -43,6 +44,7 @@ import AdminSalles from './pages/admin/AdminSalles';
 import AdminReferentiel from './pages/admin/AdminReferentiel';
 import AdminStatistiques from './pages/admin/AdminStatistiques';
 import AdminCalendrier from './pages/admin/AdminCalendrier';
+import AdminImport from './pages/admin/AdminImport';
 
 export default function App() {
   return (
@@ -110,11 +112,15 @@ export default function App() {
                 <Route path="referentiel" element={<AdminReferentiel />} />
                 <Route path="statistiques" element={<AdminStatistiques />} />
                 <Route path="calendrier" element={<AdminCalendrier />} />
+                <Route path="import" element={<AdminImport />} />
               </Route>
 
               {/* Pages communes */}
               <Route element={<RequireRole roles={NOTIFICATION_ROLES} />}>
                 <Route path="notifications" element={<NotificationsPage />} />
+              </Route>
+              <Route element={<RequireRole roles={MESSAGERIE_ROLES} />}>
+                <Route path="messagerie" element={<MessageriePage />} />
               </Route>
               <Route path="profil" element={<ProfilPage />} />
               <Route path="acces-refuse" element={<AccessDeniedPage />} />
