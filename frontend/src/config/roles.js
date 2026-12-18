@@ -21,6 +21,7 @@ export const ROLE_CONFIG = {
       { to: '/etudiant', label: 'Accueil', icon: 'home', end: true },
       { to: '/etudiant/emploi-du-temps', label: 'Mon emploi du temps', icon: 'calendar' },
       { to: '/etudiant/salles', label: 'Salles', icon: 'door' },
+      { to: '/messagerie', label: 'Messagerie', icon: 'message', badgeKey: 'messages' },
     ],
   },
   ENSEIGNANT: {
@@ -33,6 +34,7 @@ export const ROLE_CONFIG = {
       { to: '/enseignant/demandes', label: 'Mes demandes', icon: 'inbox' },
       { to: '/enseignant/propositions', label: 'Propositions', icon: 'clock' },
       { to: '/enseignant/modules', label: 'Mes modules (CM/TD/TP)', icon: 'book' },
+      { to: '/messagerie', label: 'Messagerie', icon: 'message', badgeKey: 'messages' },
     ],
   },
   RESPONSABLE: {
@@ -49,6 +51,7 @@ export const ROLE_CONFIG = {
       { to: '/responsable/modules', label: 'Modules (CM / TD / TP)', icon: 'book' },
       { to: '/responsable/disponibilites', label: 'Disponibilités', icon: 'users' },
       { to: '/responsable/salles', label: 'Salles', icon: 'door' },
+      { to: '/messagerie', label: 'Messagerie', icon: 'message', badgeKey: 'messages' },
     ],
   },
   SCOLARITE: {
@@ -70,12 +73,16 @@ export const ROLE_CONFIG = {
       { to: '/admin/referentiel', label: 'Référentiel & Modules', icon: 'book' },
       { to: '/admin/calendrier', label: 'Jours fériés & vacances', icon: 'calendar' },
       { to: '/admin/statistiques', label: 'Taux d’occupation', icon: 'activity' },
+      { to: '/admin/import', label: 'Importer des données', icon: 'upload' },
     ],
   },
 };
 
 // Rôles autorisés par l'API sur GET /notifications (NotificationController).
 export const NOTIFICATION_ROLES = ['ADMINISTRATEUR', 'RESPONSABLE', 'ENSEIGNANT', 'ETUDIANT', 'SCOLARITE'];
+
+// Rôles qui ont la messagerie (route /messagerie et badge des messages non lus).
+export const MESSAGERIE_ROLES = ['RESPONSABLE', 'ENSEIGNANT', 'ETUDIANT'];
 
 export function roleConfig(role) {
   return ROLE_CONFIG[role] || null;

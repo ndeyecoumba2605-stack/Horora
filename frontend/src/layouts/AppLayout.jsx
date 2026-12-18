@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { NOTIFICATION_ROLES, menuFor, roleLabel } from '../config/roles';
+import { MESSAGERIE_ROLES, NOTIFICATION_ROLES, menuFor, roleLabel } from '../config/roles';
 import AppIcon from '../components/ui/AppIcons';
 import api, { asList } from '../services/api';
+import { usePolling } from '../hooks/usePolling';
+import { EVENEMENT_NON_LUS, INTERVALLE_ACTUALISATION } from '../utils/messagerie';
 
 function initiales(user) {
   const a = (user?.prenom || user?.nom || '?')[0] || '';
@@ -20,6 +22,31 @@ export default function AppLayout() {
   const role = user?.role;
   const menu = menuFor(role);
   const canNotif = NOTIFICATION_ROLES.includes(role);
+  const canMessages = MESSAGERIE_ROLES.includes(role);
+  const [messagesNonLus, setMessagesNonLus] = useState(0);
+
+  // Badge « Messagerie » : GET /conversations/non-lus toutes les 5 s, sur toutes les pages,
+  // en pause quand l'onglet est caché, et tout de suite quand la messagerie marque une conversation lue.
+  const chargerNonLus = useCallback(async () => {
+    if (!canMessages) return;
+    try {
+      const { data } = await api.get('/conversations/non-lus');
+      setMessagesNonLus(Number(data?.total) || 0);
+    } catch {
+      // badge facultatif
+    }
+  }, [canMessages]);
+
+  useEffect(() => {
+    if (!canMessages) return undefined;
+    chargerNonLus();
+    window.addEventListener(EVENEMENT_NON_LUS, chargerNonLus);
+    return () => window.removeEventListener(EVENEMENT_NON_LUS, chargerNonLus);
+  }, [canMessages, chargerNonLus]);
+
+  usePolling(chargerNonLus, INTERVALLE_ACTUALISATION, canMessages);
+  const nonLusAffiches = canMessages ? messagesNonLus : 0;
+  const compteurs = { ...badges, messages: nonLusAffiches };
 
   // Compteurs du menu (notifications non lues, demandes en attente).
   useEffect(() => {
@@ -70,7 +97,7 @@ export default function AppLayout() {
             {menu.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
                 <span><AppIcon name={item.icon} /> <span>{item.label}</span></span>
-                {item.badgeKey && badges[item.badgeKey] > 0 && <span className="badge badge-solid">{badges[item.badgeKey]}</span>}
+                {item.badgeKey && compteurs[item.badgeKey] > 0 && <span className="badge badge-solid">{compteurs[item.badgeKey]}</span>}
               </NavLink>
             ))}
           </nav>
@@ -90,6 +117,12 @@ export default function AppLayout() {
             </div>
 
             <div className="topbar-right">
+              {canMessages && (
+                <Link to="/messagerie" className="icon-btn" aria-label="Messagerie" title="Messagerie">
+                  <AppIcon name="message" size={18} />
+                  {nonLusAffiches > 0 && <span className="dot-count">{nonLusAffiches}</span>}
+                </Link>
+              )}
               {canNotif && (
                 <Link to="/notifications" className="icon-btn" aria-label="Notifications">
                   <AppIcon name="bell" size={18} />
