@@ -16,7 +16,7 @@ class ImportSalles extends Importeur
 
     public static function description(): string
     {
-        return 'Crée les salles. Les équipements inconnus sont créés automatiquement. Une salle dont le numéro existe déjà est ignorée.';
+        return 'Crée les salles. Les équipements inconnus sont créés automatiquement. Pour un laboratoire, filieres_acces donne les filières autorisées à l’utiliser (sinon aucune séance de TP n’y est possible). Importez les filières avant. Une salle dont le numéro existe déjà est ignorée.';
     }
 
     public static function colonnes(): array
@@ -29,6 +29,7 @@ class ImportSalles extends Importeur
             self::col('etage', false, 'Étage (entier)', '0'),
             self::col('accessible_pmr', false, 'oui ou non', 'oui'),
             self::col('indication_acces', false, 'Comment y accéder', 'Entrée côté cour'),
+            self::col('filieres_acces', false, 'Laboratoires seulement : codes des filières autorisées, séparés par |', 'INF|GP'),
             self::col('equipements', false, 'Liste séparée par une barre verticale |', 'Vidéoprojecteur|Tableau'),
         ];
     }
@@ -54,6 +55,18 @@ class ImportSalles extends Importeur
         if ($etage === false || $pmr === null) {
             return $this->erreur('Étage : nombre entier ; accessible_pmr : oui ou non.');
         }
+        $acces = array_values(array_unique($this->liste($l, 'filieres_acces')));
+        $filieresAcces = [];
+        if ($acces !== [] && $type !== 'LABO') {
+            return $this->erreur('Seuls les laboratoires ont des filières autorisées.');
+        }
+        foreach ($acces as $code) {
+            $filiere = $this->filiere($code);
+            if (! $filiere) {
+                return $this->erreur("Filière inconnue dans filieres_acces : $code.");
+            }
+            $filieresAcces[] = $filiere->id;
+        }
         if (DB::table('salle')->where('numero', $num)->exists()) {
             return ['ignore' => 'Salle déjà existante.'];
         }
@@ -64,13 +77,16 @@ class ImportSalles extends Importeur
 
         return [
             'apercu' => ['numero' => $num, 'type' => $type, 'capacite' => $capacite],
-            'ecrire' => function () use ($l, $num, $type, $capacite, $etage, $pmr) {
+            'ecrire' => function () use ($l, $num, $type, $capacite, $etage, $pmr, $filieresAcces) {
                 $salle = Salle::create([
                     'numero' => $num, 'type' => $type, 'capacite' => $capacite, 'batiment' => $this->texte($l, 'batiment'),
                     'etage' => $etage, 'indication_acces' => $this->texte($l, 'indication_acces'), 'accessible_pmr' => $pmr,
                 ]);
                 $ids = array_map(fn ($nom) => Equipement::firstOrCreate(['nom' => $nom])->id, $this->liste($l, 'equipements'));
                 $salle->equipements()->sync($ids);
+                foreach ($filieresAcces as $filiereId) {
+                    DB::table('acces_labo')->insertOrIgnore(['filiere_id' => $filiereId, 'salle_id' => $salle->id]);
+                }
             },
         ];
     }

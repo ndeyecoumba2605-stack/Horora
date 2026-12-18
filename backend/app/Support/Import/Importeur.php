@@ -140,6 +140,25 @@ abstract class Importeur
         return false;
     }
 
+    /** Heure au format HH:MM, 8h30, 08:30:00, ou fraction de jour d'Excel (0.354166...). */
+    protected function heure(array $l, string $cle): string|false|null
+    {
+        $v = $this->texte($l, $cle);
+        if ($v === null) {
+            return null;
+        }
+        if (preg_match('/^0?\.\d+$|^0$/', $v)) {
+            $minutes = (int) round(((float) $v) * 1440);
+
+            return sprintf('%02d:%02d', intdiv($minutes, 60), $minutes % 60);
+        }
+        if (preg_match('/^(\d{1,2})\s*[:hH]\s*(\d{2})?(?::\d{2})?$/', $v, $m) && (int) $m[1] < 24 && (int) ($m[2] ?? 0) < 60) {
+            return sprintf('%02d:%02d', (int) $m[1], (int) ($m[2] ?? 0));
+        }
+
+        return false;
+    }
+
     protected function liste(array $l, string $cle): array
     {
         $v = $this->texte($l, $cle);

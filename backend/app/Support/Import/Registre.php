@@ -15,6 +15,7 @@ class Registre
         ImportAnnees::class,
         ImportPeriodes::class,
         ImportSalles::class,
+        ImportDisponibilites::class,
     ];
 
     /** @return class-string<Importeur>|null */

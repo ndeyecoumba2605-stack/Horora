@@ -45,7 +45,7 @@ class ImportTest extends TestCase
 
     public function test_reserve_a_l_administrateur_et_liste_des_types(): void
     {
-        $this->getJson('/api/v1/imports/types')->assertOk()->assertJsonCount(9, 'data')
+        $this->getJson('/api/v1/imports/types')->assertOk()->assertJsonCount(10, 'data')
             ->assertJsonPath('data.0.type', 'utilisateurs');
         Sanctum::actingAs(User::where('email', 'responsable@kronos.test')->first());
         $this->getJson('/api/v1/imports/types')->assertForbidden();
@@ -171,5 +171,42 @@ class ImportTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('erreurs.fichier.0', 'Colonnes obligatoires absentes : capacite.');
         $this->envoyer('salles', $this->csv([['numero', 'type', 'capacite']]), true)->assertUnprocessable();
         $this->envoyer('salles', UploadedFile::fake()->createWithContent('x.txt', 'abc'), true)->assertUnprocessable();
+    }
+
+    public function test_laboratoire_avec_filieres_autorisees(): void
+    {
+        $this->envoyer('salles', $this->csv([
+            ['numero', 'type', 'capacite', 'filieres_acces'],
+            ['LAB-X', 'LABO', '20', 'INFO-TEST'],
+            ['SAL-X', 'SALLE', '20', 'INFO-TEST'],
+            ['LAB-Y', 'LABO', '20', 'INCONNUE'],
+        ]), true)->assertOk()->assertJsonPath('a_creer', 1)->assertJsonCount(2, 'erreurs');
+
+        $this->envoyer('salles', $this->csv([['numero', 'type', 'capacite', 'filieres_acces'], ['LAB-X', 'LABO', '20', 'INFO-TEST']]), false)
+            ->assertOk()->assertJsonPath('importe', true);
+        $this->assertTrue(DB::table('acces_labo')->where('salle_id', DB::table('salle')->where('numero', 'LAB-X')->value('id'))->exists());
+    }
+
+    public function test_disponibilites_creneaux_absences_et_controles(): void
+    {
+        $entete = ['enseignant_email', 'nature', 'jour', 'heure_debut', 'heure_fin', 'modalite', 'date_debut', 'date_fin', 'motif'];
+        $fichier = fn () => $this->csv([$entete,
+            ['enseignant2@kronos.test', 'DISPONIBLE', 'Mercredi', '8h30', '12:00', 'EN_LIGNE', '', '', ''],
+            ['enseignant2@kronos.test', '', '3', '14:00', '18:00', '', '', '', ''],
+            ['enseignant2@kronos.test', 'INDISPONIBLE', '', '', '', '', '21/12/2026', '03/01/2027', 'Congés'],
+        ]);
+
+        $this->envoyer('disponibilites', $fichier(), false)->assertOk()->assertJsonPath('importe', true)->assertJsonPath('a_creer', 3);
+        $id = User::where('email', 'enseignant2@kronos.test')->value('id');
+        $this->assertDatabaseHas('disponibilite', ['enseignant_id' => $id, 'jour_semaine' => 3, 'modalite' => 'EN_LIGNE', 'heure_debut' => '08:30:00']);
+        $this->assertDatabaseHas('disponibilite', ['enseignant_id' => $id, 'nature' => 'INDISPONIBLE', 'motif' => 'Congés']);
+        $this->envoyer('disponibilites', $fichier(), false)->assertOk()->assertJsonPath('a_creer', 0)->assertJsonCount(3, 'ignorees');
+
+        $this->envoyer('disponibilites', $this->csv([$entete,
+            ['enseignant2@kronos.test', 'DISPONIBLE', 'Funday', '08:00', '12:00', '', '', '', ''],
+            ['enseignant2@kronos.test', 'DISPONIBLE', 'lundi', '12:00', '08:00', '', '', '', ''],
+            ['enseignant2@kronos.test', 'INDISPONIBLE', '', '', '', '', '2027-02-01', '2027-02-05', ''],
+            ['etudiant1@kronos.test', 'DISPONIBLE', 'lundi', '08:00', '12:00', '', '', '', ''],
+        ]), true)->assertOk()->assertJsonCount(4, 'erreurs');
     }
 }
